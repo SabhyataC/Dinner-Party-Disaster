@@ -1,0 +1,27 @@
+import { describe, it, expect } from 'vitest';
+import { SEAT_COUNT, neighbours, opposite } from './table';
+
+describe('table geometry', () => {
+  it('seat 0 touches 1 and 5', () => {
+    expect(neighbours(0)).toEqual([1, 5]);
+  });
+
+  it('seat 5 wraps around to touch 0 and 4', () => {
+    expect(neighbours(5)).toEqual([0, 4]);
+  });
+
+  it('opposite pairs are 0-3, 1-4, 2-5', () => {
+    expect(opposite(0)).toBe(3);
+    expect(opposite(1)).toBe(4);
+    expect(opposite(2)).toBe(5);
+  });
+
+  it('works for all six seats', () => {
+    for (let i = 0; i < SEAT_COUNT; i++) {
+      const [a, b] = neighbours(i);
+      expect(neighbours(a)).toContain(i);
+      expect(neighbours(b)).toContain(i);
+      expect(opposite(opposite(i))).toBe(i);
+    }
+  });
+});
