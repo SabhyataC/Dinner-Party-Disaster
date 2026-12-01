@@ -1,0 +1,205 @@
+:root {
+    /* Direction: theatrical, cozy storybook comedy */
+
+    /* Palette: warm cream, burgundy, dark wood, muted gold */
+    --cream: #f5ead8;
+    --cream-dark: #e8d7bb;
+    --burgundy: #6e1f2e;
+    --burgundy-light: #8f2f42;
+    --wood: #3a2519;
+    --wood-light: #5a3b28;
+    --gold: #c9a24e;
+    --ink: #2b1d16;
+
+    /* Roles */
+    --primary: var(--burgundy);
+    --secondary: var(--wood);
+    --accent: var(--gold);
+    --bg: var(--cream);
+    --text: var(--ink);
+
+    /* Status colors (moods and rules) */
+    --happy: #5f8f4e;
+    --unhappy: #b5483a;
+
+    /* Fonts: system stacks, no external loading */
+    --font-display: Georgia, 'Times New Roman', serif;
+    --font-ui: system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+    /* Shape */
+    --radius-sm: 8px;
+    --radius: 14px;
+    --radius-lg: 24px;
+    --border: 3px solid var(--ink);
+    --shadow: 0 4px 0 var(--ink);
+    --shadow-soft: 0 8px 20px rgba(43, 29, 22, 0.25);
+
+    /* Spacing */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 16px;
+    --space-4: 24px;
+    --space-5: 40px;
+
+    /* Animation language: bouncy, quick, playful */
+    --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --t-fast: 150ms;
+    --t-med: 300ms;
+    --t-slow: 600ms;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+}
+
+.dpd-card {
+    background: var(--cream-dark);
+    border: var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: var(--space-3);
+}
+
+.dpd-btn {
+    background: var(--primary);
+    color: var(--cream);
+    font-family: var(--font-display);
+    font-weight: 700;
+    border: var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: var(--space-2) var(--space-4);
+    cursor: pointer;
+    transition: transform var(--t-fast) var(--ease-pop);
+}
+
+.dpd-btn:hover:not(:disabled) {
+    background: var(--burgundy-light);
+}
+
+.dpd-btn:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 var(--ink);
+}
+
+.dpd-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Relationship lines (drawn between seated guests) */
+.rel-line {
+    stroke-width: 4;
+    stroke-linecap: round;
+    fill: none;
+}
+
+.rel-like {
+    stroke: var(--happy);
+}
+
+.rel-dislike {
+    stroke: var(--unhappy);
+    stroke-dasharray: 8 6;
+}
+
+.rel-secret {
+    stroke: var(--gold);
+    stroke-dasharray: 2 8;
+}
+
+/* Mood meter */
+.mood-meter {
+    height: 10px;
+    background: var(--cream);
+    border: 2px solid var(--ink);
+    border-radius: 99px;
+    overflow: hidden;
+}
+
+.mood-meter>span {
+    display: block;
+    height: 100%;
+    background: var(--happy);
+    transition: width var(--t-med) var(--ease-pop), background var(--t-med);
+}
+
+.mood-meter.low>span {
+    background: var(--unhappy);
+}
+
+/* Speech bubble */
+.bubble {
+    position: relative;
+    background: #fff;
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius);
+    padding: var(--space-2) var(--space-3);
+    font-size: 0.85rem;
+    animation: bubble-pop var(--t-med) var(--ease-pop);
+}
+
+.bubble::after {
+    content: '';
+    position: absolute;
+    bottom: -9px;
+    left: 20px;
+    width: 14px;
+    height: 14px;
+    background: #fff;
+    border-right: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+    transform: rotate(45deg);
+}
+
+@keyframes bubble-pop {
+    from {
+        transform: scale(0.6);
+        opacity: 0;
+    }
+
+    to {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+/* Loading, empty and error states */
+.state-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    min-height: 60vh;
+    text-align: center;
+    font-family: var(--font-display);
+    color: var(--ink);
+}
+
+.state-icon {
+    font-size: 3rem;
+}
+
+.state-screen.loading .state-icon {
+    animation: wobble 1.2s var(--ease-pop) infinite;
+}
+
+.state-screen.error .state-title {
+    color: var(--unhappy);
+}
+
+@keyframes wobble {
+
+    0%,
+    100% {
+        transform: rotate(-8deg);
+    }
+
+    50% {
+        transform: rotate(8deg);
+    }
+}
