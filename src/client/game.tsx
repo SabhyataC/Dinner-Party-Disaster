@@ -6,16 +6,17 @@ import { navigateTo } from '@devvit/web/client';
 import { useCounter } from './hooks/useCounter';
 import { Face } from './components/Face';
 import { EXPRESSIONS } from '../shared/types';
+import { GUESTS } from '../shared/data/guests';
 
 export const App = () => {
   const { count, username, loading, increment, decrement } = useCounter();
   return (
     <div className="flex relative flex-col justify-center items-center min-h-screen gap-4 bg-white dark:bg-gray-900">
       <div className="flex flex-wrap justify-center gap-2">
-        {EXPRESSIONS.map((e) => (
-          <div key={e} className="flex flex-col items-center text-xs text-gray-600 dark:text-gray-300">
-            <Face expression={e} size={90} />
-            {e}
+        {GUESTS.map((g) => (
+          <div key={g.id} className="flex flex-col items-center text-xs text-gray-600 dark:text-gray-300">
+            <Face expression="neutral" skin={g.skin} size={90} />
+            {g.name}
           </div>
         ))}
       </div>

@@ -36,3 +36,10 @@ Unsupported or restricted inside the Reddit post, so plan around them:
 - Redis is server-only: the client must always call `/api/*` endpoints
 
 Verify each one on the playtest before relying on it.
+
+## Art assets
+
+- Guest faces: original layered SVG (`src/client/components/Face.tsx`), made for this project. No external license.
+- Expressions: neutral, happy, angry, confused, surprised, embarrassed.
+- Props still to draw (as simple SVG): soup bowl, bread roll, glass, plates.
+- Any third-party asset added later must be listed here with its source and license.
