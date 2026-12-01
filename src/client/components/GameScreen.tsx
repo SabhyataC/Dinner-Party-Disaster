@@ -3,6 +3,9 @@ import { GUESTS } from '../../shared/data/guests';
 import { emptySeating, isComplete, placeGuest } from '../../shared/placement';
 import { Table } from './Table';
 import { Face } from './Face';
+import { GuestPanel } from './GuestPanel';
+import { Header } from './Header';
+import { ActionPanel } from './ActionPanel';
 
 export function GameScreen() {
     const [seating, setSeating] = useState(emptySeating());
@@ -11,6 +14,7 @@ export function GameScreen() {
 
     const seats = seating.map((id) => GUESTS.find((g) => g.id === id) ?? null);
     const unseated = GUESTS.filter((g) => !seating.includes(g.id));
+    const selectedGuest = GUESTS.find((g) => g.id === selectedId) ?? null;
 
     function clearSelection() {
         setSelectedId(null);
@@ -47,12 +51,7 @@ export function GameScreen() {
             style={{ background: 'var(--bg)' }}
             className="min-h-screen p-3 flex flex-col items-center gap-3"
         >
-            <h1
-                style={{ fontFamily: 'var(--font-display)', color: 'var(--ink)' }}
-                className="text-2xl font-bold"
-            >
-                Dinner Party Disaster
-            </h1>
+            <Header />
 
             <Table seats={seats} selected={selectedSeat} onSeatClick={onSeatClick} />
 
@@ -77,15 +76,9 @@ export function GameScreen() {
                     </button>
                 ))}
             </div>
+            <GuestPanel guest={selectedGuest} />
 
-            <div className="flex gap-3">
-                <button className="dpd-btn" onClick={reset}>
-                    Reset
-                </button>
-                <button className="dpd-btn" disabled={!isComplete(seating)}>
-                    Serve
-                </button>
-            </div>
+            <ActionPanel canServe={isComplete(seating)} onReset={reset} />
         </div>
     );
 }

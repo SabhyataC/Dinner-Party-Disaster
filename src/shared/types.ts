@@ -13,5 +13,6 @@ export type Guest = {
     id: string;
     name: string;
     bio: string;
+    traits: string[];
     skin: string;
 };

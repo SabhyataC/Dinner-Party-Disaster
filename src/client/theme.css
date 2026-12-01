@@ -257,3 +257,13 @@ body {
 .seat.selected.empty {
     border-color: var(--gold);
 }
+
+/* Guest trait chips */
+.trait-chip {
+    background: var(--gold);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    border-radius: 99px;
+    padding: 0 var(--space-2);
+    font-size: 0.7rem;
+}
