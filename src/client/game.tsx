@@ -4,8 +4,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { navigateTo } from '@devvit/web/client';
 import { useCounter } from './hooks/useCounter';
-import { Face } from './components/Face';
+// import { Face } from './components/Face';
 // import { EXPRESSIONS } from '../shared/types';
+import { Table } from './components/Table';
 import './theme.css';
 import { GUESTS } from '../shared/data/guests';
 
@@ -13,14 +14,7 @@ export const App = () => {
   const { count, username, loading, increment, decrement } = useCounter();
   return (
     <div style={{ background: 'var(--bg)' }} className="flex relative flex-col justify-center items-center min-h-screen gap-4">
-      <div className="flex flex-wrap justify-center gap-2">
-        {GUESTS.map((g) => (
-          <div key={g.id} className="flex flex-col items-center text-xs text-gray-600 dark:text-gray-300">
-            <Face expression="neutral" skin={g.skin} size={90} />
-            {g.name}
-          </div>
-        ))}
-      </div>
+      <Table seats={GUESTS} />
       <div className="flex flex-col items-center gap-2">
         <h1 className="text-2xl font-bold text-center text-gray-900 dark:text-gray-100">
           {username ? `Hey ${username} 👋` : ''}
