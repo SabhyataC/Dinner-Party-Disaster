@@ -25,3 +25,14 @@ A starter to build web applications on Reddit's developer platform
 - `npm run launch`: Publishes your app for review
 - `npm run login`: Logs your CLI into Reddit
 - `npm run type-check`: Type checks, lints, and prettifies your app
+
+## Reddit platform limits (Devvit Web)
+
+Unsupported or restricted inside the Reddit post, so plan around them:
+
+- Audio autoplay: sound only after a user tap, and needs a mute toggle
+- Clipboard: copying to the clipboard may be blocked
+- File downloads: not available (the share card cannot be saved as a download)
+- Redis is server-only: the client must always call `/api/*` endpoints
+
+Verify each one on the playtest before relying on it.
