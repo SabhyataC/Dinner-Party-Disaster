@@ -35,3 +35,18 @@ export function generateChallenge(id = 'wedding-from-hell'): Challenge {
         difficulty: rate(r.validCount),
     };
 }
+
+// Stores only ids + solution. Guests and rules are rebuilt from GUESTS on load.
+export type SavedChallenge = { id: string; solution: Seating; solutionCount: number; difficulty: Challenge['difficulty'] };
+
+export const saveChallenge = (c: Challenge): string =>
+    JSON.stringify({ id: c.id, solution: c.solution, solutionCount: c.solutionCount, difficulty: c.difficulty });
+
+export function loadChallenge(raw: string): SavedChallenge | null {
+    try {
+        const v = JSON.parse(raw);
+        return v && Array.isArray(v.solution) && v.solution.length === 6 ? v : null;
+    } catch {
+        return null;
+    }
+}

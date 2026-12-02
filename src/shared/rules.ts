@@ -38,6 +38,8 @@ export type RuleResult = {
     moodChange: number;
     reaction: Expression;
     explanation: string;
+    outcome: 'pleased' | 'upset' | 'furious';
+    reactionLine: string | null;
 };
 
 export type Evaluation = {
@@ -73,9 +75,12 @@ export function evaluate(s: Seating): Evaluation {
                 severity,
                 moodChange,
                 reaction,
+                outcome: ok ? 'pleased' : rule.hard ? 'furious' : 'upset',
+                reactionLine: g.ruleReactions[rule.type] ?? null,
                 explanation: ok
                     ? `${nameOf(rule.owner)} is content: ${rule.description}`
                     : `${nameOf(rule.owner)} is upset: ${rule.description}`,
+                
             });
             moodChanges[rule.owner] = (moodChanges[rule.owner] ?? 0) + moodChange;
         }

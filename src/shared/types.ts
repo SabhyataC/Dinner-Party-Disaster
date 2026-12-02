@@ -23,6 +23,8 @@ export type GuestRule = {
     description: string;
     hint: string;
 };
+export const ANIM_STATES = ['idle', 'speaking', 'happy', 'angry', 'confused', 'surprised'] as const;
+export type AnimState = (typeof ANIM_STATES)[number];
 
 export type Guest = {
     id: string;
@@ -35,4 +37,8 @@ export type Guest = {
     secret: string;                                      // 1 per guest
     startMood: number;                                   // 0-100
     dialogue: Partial<Record<Expression, string[]>>;
+    defaultExpression: Expression;                       // portrait reference (Face component)
+    anim: AnimState;                                     // starting animation state
+    triggers: string[];                                  // topics/events that set them off (used Day 4)
+    ruleReactions: Partial<Record<RuleType, string>>;    // reaction line per rule type
 };

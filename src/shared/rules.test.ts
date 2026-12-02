@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { GUESTS } from './data/guests';
 import { checkRule, evaluate } from './rules';
+import type { GuestRule } from './types';
 
 const rules = GUESTS.flatMap((g) => g.rules);
 const rule = (id: string) => rules.find((r) => r.id === id)!;
@@ -40,5 +41,39 @@ describe('evaluate', () => {
     });
     it('empty table: no results', () => {
         expect(evaluate([null, null, null, null, null, null]).results).toEqual([]);
+    });
+        it('broken hard rule is furious with a reaction line', () => {
+        const bad = ['marigold', 'victor', 'unit7', 'benny', 'roxie', 'pip'];
+        const r = evaluate(bad).results.find((x) => x.ruleId === 'marigold-1')!;
+        expect(r.outcome).toBe('furious');
+        expect(r.reactionLine).toBeTruthy();
+    });
+});
+
+describe('checkRule: every rule type', () => {
+    const mk = (type: GuestRule['type']): GuestRule => ({
+        id: 't', owner: 'a', type, target: 'b', hard: true, weight: 10, description: '', hint: '',
+    });
+    const next = ['a', 'b', 'x', 'y', 'z', 'w'];   // a next to b
+    const far = ['a', 'x', 'y', 'b', 'z', 'w'];    // a opposite b
+    const gap = ['a', 'x', 'b', 'y', 'z', 'w'];    // neither
+
+    it('mustNextTo', () => {
+        expect(checkRule(next, mk('mustNextTo'))).toBe(true);
+        expect(checkRule(far, mk('mustNextTo'))).toBe(false);
+    });
+    it('prefersNextTo (soft)', () => {
+        expect(checkRule(next, mk('prefersNextTo'))).toBe(true);
+        expect(checkRule(gap, mk('prefersNextTo'))).toBe(false);
+    });
+    it('mustNotNextTo', () => {
+        expect(checkRule(gap, mk('mustNotNextTo'))).toBe(true);
+        expect(checkRule(next, mk('mustNotNextTo'))).toBe(false);
+    });
+    it('mustOpposite and prefersOpposite', () => {
+        expect(checkRule(far, mk('mustOpposite'))).toBe(true);
+        expect(checkRule(far, mk('prefersOpposite'))).toBe(true);
+        expect(checkRule(gap, mk('mustOpposite'))).toBe(false);
+        expect(checkRule(next, mk('prefersOpposite'))).toBe(false);
     });
 });

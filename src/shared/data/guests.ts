@@ -13,6 +13,8 @@ export const GUESTS: Guest[] = [
         description: 'Loves fussing over Pip.', hint: 'Marigold would adore Pip nearby.' },
     ],
     dialogue: { happy: ['Darling, perfect!'], angry: ['I am NOT sitting here!'], embarrassed: ['Oh, the shame!'] },
+    defaultExpression: 'neutral', anim: 'idle', triggers: ['toast', 'wedding', 'ex'],
+    ruleReactions: { mustNotNextTo: 'Not HIM. Anyone but him!', prefersNextTo: 'Come here, my sweet thing!' },
   },
   {
     id: 'victor', name: 'Victor Vane', archetype: 'Competitive Guest',
@@ -26,6 +28,8 @@ export const GUESTS: Guest[] = [
         description: 'Enjoys a polite audience.', hint: 'Victor likes Unit-7 close by.' },
     ],
     dialogue: { happy: ['Naturally, I win.'], angry: ['Unacceptable.'], confused: ['Who seated me here?'] },
+    defaultExpression: 'neutral', anim: 'idle', triggers: ['trivia', 'money', 'winning'],
+    ruleReactions: { mustOpposite: 'I need to see my rival.', prefersNextTo: 'Finally, a polite audience.' },
   },
   {
     id: 'pip', name: 'Pip', archetype: 'Awkward Genius',
@@ -39,6 +43,8 @@ export const GUESTS: Guest[] = [
         description: 'Feels safe beside Roxie.', hint: 'Pip relaxes next to Roxie.' },
     ],
     dialogue: { happy: ['Oh. Nice.'], angry: ['This is... statistically bad.'], embarrassed: ['I want to disappear.'] },
+    defaultExpression: 'neutral', anim: 'idle', triggers: ['loud chewing', 'attention'],
+    ruleReactions: { mustNotNextTo: 'Too loud. Please move.', prefersNextTo: 'This is... okay.' },
   },
   {
     id: 'unit7', name: 'Unit-7', archetype: 'Overly Polite Robot',
@@ -52,6 +58,8 @@ export const GUESTS: Guest[] = [
         description: 'Fascinated by Marigold\'s emotions.', hint: 'Unit-7 is curious about Marigold.' },
     ],
     dialogue: { happy: ['Delightful. Logging.'], confused: ['Does not compute.'], surprised: ['Unexpected input.'] },
+    defaultExpression: 'neutral', anim: 'idle', triggers: ['sarcasm', 'idioms', 'gossip'],
+    ruleReactions: { mustOpposite: 'Optimal line of sight.', prefersNextTo: 'Fascinating human.' },
   },
   {
     id: 'benny', name: 'Benny', archetype: 'Food Enthusiast',
@@ -65,6 +73,8 @@ export const GUESTS: Guest[] = [
         description: 'Loves Roxie\'s stories.', hint: 'Benny enjoys sitting near Roxie.' },
     ],
     dialogue: { happy: ['Is that gravy?!'], angry: ['Who touched my plate?'], surprised: ['Seconds?!'] },
+    defaultExpression: 'neutral', anim: 'idle', triggers: ['dessert', 'gravy', 'seconds'],
+    ruleReactions: { mustOpposite: 'Perfect view of dessert!', prefersNextTo: 'Best seat ever!' },
   },
   {
     id: 'roxie', name: 'Roxie', archetype: 'The Gossip',
@@ -78,5 +88,7 @@ export const GUESTS: Guest[] = [
         description: 'Benny is the perfect audience.', hint: 'Roxie loves Benny\'s company.' },
     ],
     dialogue: { happy: ['Oh, the stories!'], angry: ['Not here. Not her.'], surprised: ['Did you SEE that?'] },
+    defaultExpression: 'neutral', anim: 'idle', triggers: ['secrets', 'rumours', 'photos'],
+    ruleReactions: { mustNotNextTo: 'Nope. She knows too much.', prefersNextTo: 'Oh, I have stories for you.' },
   },
 ];

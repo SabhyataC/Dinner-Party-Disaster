@@ -16,3 +16,9 @@ export function seatPosition(i: number): Point {
     const angle = (i * 2 * Math.PI) / SEAT_COUNT;
     return { x: Math.sin(angle), y: -Math.cos(angle) };
 }
+
+// Seats between two seats around the table: 0 = same, 1 = next to, 3 = opposite.
+export function tableDistance(a: number, b: number): number {
+    const d = Math.abs(a - b) % SEAT_COUNT;
+    return Math.min(d, SEAT_COUNT - d);
+}

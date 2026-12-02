@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SEAT_COUNT, neighbours, opposite, seatPosition } from './table';
+import { SEAT_COUNT, neighbours, opposite, seatPosition, tableDistance } from './table';
 
 describe('table geometry', () => {
     it('seat 0 touches 1 and 5', () => {
@@ -30,5 +30,16 @@ describe('table geometry', () => {
         expect(seatPosition(3).y).toBeCloseTo(1);
         expect(seatPosition(1).x).toBeGreaterThan(0);
         expect(seatPosition(1).y).toBeLessThan(0);
+    });
+});
+
+describe('tableDistance', () => {
+    it('same, next to, wraparound, opposite', () => {
+        expect(tableDistance(2, 2)).toBe(0);
+        expect(tableDistance(0, 1)).toBe(1);
+        expect(tableDistance(0, 5)).toBe(1);
+        expect(tableDistance(0, 2)).toBe(2);
+        expect(tableDistance(0, 3)).toBe(3);
+        expect(tableDistance(5, 2)).toBe(3);
     });
 });
