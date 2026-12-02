@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { emptySeating, placeGuest, isComplete } from './placement';
+import {
+    emptySeating, isComplete, placeGuest,
+    neighbourIds, oppositeId, isValid, serialize, deserialize,
+} from './placement';
 
 describe('placement', () => {
     it('starts empty and incomplete', () => {
@@ -38,5 +41,24 @@ describe('placement', () => {
         expect(isComplete(s)).toBe(false);
         s = placeGuest(s, 'f', 5);
         expect(isComplete(s)).toBe(true);
+    });
+});
+
+describe('seating queries', () => {
+    const s = ['marigold', 'unit7', 'victor', 'benny', 'roxie', 'pip'];
+    it('neighbours wrap around', () => {
+        expect(neighbourIds(s, 'marigold').sort()).toEqual(['pip', 'unit7']);
+    });
+    it('opposite', () => {
+        expect(oppositeId(s, 'marigold')).toBe('benny');
+    });
+    it('detects duplicates and incompleteness', () => {
+        expect(isValid(s)).toBe(true);
+        expect(isValid(['a', 'a', 'b', 'c', 'd', 'e'])).toBe(false);
+        expect(isValid(emptySeating())).toBe(false);
+    });
+    it('serialize round trip', () => {
+        expect(deserialize(serialize(s))).toEqual(s);
+        expect(deserialize('garbage')).toEqual(emptySeating());
     });
 });
