@@ -8,6 +8,7 @@ export type SolveResult = {
     status: 'ok' | 'impossible' | 'trivial';
     perfect: Solution[];   // all hard + soft met
     best: Solution | null; // best hard-valid seating (for debugging)
+    validCount: number;    // seatings that meet all hard rules
 };
 
 const MAX_PERFECT = 4; // more than this = too easy
@@ -37,5 +38,5 @@ export function solve(): SolveResult {
     valid.sort((a, b) => b.softMet - a.softMet);
     const perfect = valid.filter((s) => s.perfect);
     const status = perfect.length === 0 ? 'impossible' : perfect.length > MAX_PERFECT ? 'trivial' : 'ok';
-    return { status, perfect, best: valid[0] ?? null };
+    return { status, perfect, best: valid[0] ?? null, validCount: valid.length };
 }
