@@ -19,6 +19,11 @@ export function placeGuest(s: Seating, guestId: string, seat: number): Seating {
     return next;
 }
 
+// Removes a guest from the table (no-op if not seated).
+export function unseatGuest(s: Seating, guestId: string): Seating {
+    return s.map((g) => (g === guestId ? null : g));
+}
+
 export function isComplete(s: Seating): boolean {
     return s.every((g) => g !== null);
 }

@@ -1,39 +1,99 @@
 import type { Guest } from '../../shared/types';
 import { SEAT_COUNT, seatPosition } from '../../shared/table';
 import { Face } from './Face';
+import { useDraggable, useDroppable } from '@dnd-kit/core';
+import { moodColor } from '../moodColor';
+
+function Seat({
+    index,
+    guest,
+    mood,
+    selected,
+    onClick,
+}: {
+    index: number;
+    guest: Guest | null;
+    mood: number;
+    selected: boolean;
+    onClick: () => void;
+}) {
+    const { setNodeRef: dropRef, isOver } = useDroppable({ id: `seat-${index}` });
+    const { attributes, listeners, setNodeRef: dragRef, transform, isDragging } = useDraggable({
+        id: guest?.id ?? `empty-${index}`,
+        disabled: !guest,
+    });
+    const { x, y } = seatPosition(index);
+    const cls = `seat ${guest ? 'occupied' : 'empty'}${selected ? ' selected' : ''}${isDragging ? ' dragging' : ''}`;
+
+    return (
+        <div
+            ref={dropRef}
+            className={`seat-slot${isOver ? ' over' : ''}${isDragging ? ' dragging' : ''}`}
+            style={{ left: `${50 + x * 36}%`, top: `${50 + y * 36}%` }}
+        >
+            <button
+                ref={dragRef}
+                {...listeners}
+                {...attributes}
+                className={cls}
+                style={{
+                    transform: transform
+                        ? `translate3d(${transform.x}px, ${transform.y}px, 0)`
+                        : undefined,
+                }}
+                onClick={onClick}
+                aria-pressed={selected}
+                aria-label={guest ? `Seat ${index + 1}: ${guest.name}` : `Seat ${index + 1}, empty`}
+            >
+                {guest ? (
+                    <>
+                        <span key={guest.id} className="seat-face">
+                            <Face expression={guest.defaultExpression} skin={guest.skin} size={64} />
+                        </span>
+                        <span className="seat-name">{guest.name}</span>
+                        <span className="mood-bar">
+                            <span
+                                className="mood-fill"
+                                style={{ width: `${mood}%`, background: moodColor(mood) }}
+                            />
+                        </span>
+                    </>
+                ) : (
+                    <span>{index + 1}</span>
+                )}
+            </button>
+        </div>
+    );
+}
 
 export function Table({
     seats,
     selected,
+    moods,
     onSeatClick,
 }: {
     seats: (Guest | null)[];
     selected?: number | null;
+    moods?: Record<string, number>; // guestId -> 0-100, falls back to startMood
     onSeatClick?: (i: number) => void;
 }) {
     return (
         <div className="table-wrap">
-            <div className="table-top" />
+            <div className="table-top">
+                <span className="table-center">🕯️</span>
+            </div>
             {Array.from({ length: SEAT_COUNT }, (_, i) => {
-                const { x, y } = seatPosition(i);
                 const guest = seats[i] ?? null;
-                const cls = `seat${guest ? '' : ' empty'}${selected === i ? ' selected' : ''}`;
+                const mood = guest ? (moods?.[guest.id] ?? guest.startMood) : 0;
                 return (
-                    <button
+                    <Seat
                         key={i}
-                        className={cls}
-                        style={{ left: `${50 + x * 36}%`, top: `${50 + y * 36}%` }}
+                        index={i}
+                        guest={guest}
+                        mood={mood}
+                        selected={selected === i}
                         onClick={() => onSeatClick?.(i)}
-                    >
-                        {guest ? (
-                            <>
-                                <Face expression="neutral" skin={guest.skin} size={64} />
-                                <span>{guest.name}</span>
-                            </>
-                        ) : (
-                            <span>{i + 1}</span>
-                        )}
-                    </button>
+                    />
                 );
             })}
         </div>

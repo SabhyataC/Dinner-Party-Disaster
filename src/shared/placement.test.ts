@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     emptySeating, isComplete, placeGuest,
-    neighbourIds, oppositeId, isValid, serialize, deserialize,
+    neighbourIds, oppositeId, isValid, serialize, deserialize, unseatGuest
 } from './placement';
 
 describe('placement', () => {
@@ -60,5 +60,15 @@ describe('seating queries', () => {
     it('serialize round trip', () => {
         expect(deserialize(serialize(s))).toEqual(s);
         expect(deserialize('garbage')).toEqual(emptySeating());
+    });
+});
+
+describe('unseatGuest', () => {
+    it('empties the guest seat and leaves the others alone', () => {
+        const s = placeGuest(placeGuest(emptySeating(), 'a', 0), 'b', 1);
+        expect(unseatGuest(s, 'a')).toEqual([null, 'b', null, null, null, null]);
+    });
+    it('does nothing for an unseated guest', () => {
+        expect(unseatGuest(emptySeating(), 'a')).toEqual(emptySeating());
     });
 });

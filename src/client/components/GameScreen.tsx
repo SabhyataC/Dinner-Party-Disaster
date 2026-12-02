@@ -1,20 +1,27 @@
 import { useState } from 'react';
 import { GUESTS } from '../../shared/data/guests';
-import { emptySeating, isComplete, placeGuest } from '../../shared/placement';
+import { emptySeating, isComplete, placeGuest, unseatGuest } from '../../shared/placement';
 import { Table } from './Table';
-import { Face } from './Face';
+import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import type { DragEndEvent } from '@dnd-kit/core';
+import { DraggableGuest } from './DraggableGuest';
 import { GuestPanel } from './GuestPanel';
 import { Header } from './Header';
 import { ActionPanel } from './ActionPanel';
+import { Tray } from './Tray';
 
 export function GameScreen() {
     const [seating, setSeating] = useState(emptySeating());
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
+    const [discovered] = useState<string[]>(['marigold-1']);
+    const [revealed] = useState<string[]>(['benny']);
 
     const seats = seating.map((id) => GUESTS.find((g) => g.id === id) ?? null);
     const unseated = GUESTS.filter((g) => !seating.includes(g.id));
     const selectedGuest = GUESTS.find((g) => g.id === selectedId) ?? null;
+    // Test values for now; 3.5 reactions and 3.7 hints will fill these in.
+
 
     function clearSelection() {
         setSelectedId(null);
@@ -40,6 +47,21 @@ export function GameScreen() {
             setSelectedSeat(null);
         }
     }
+    const sensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
+    );
+
+    function onDragEnd(e: DragEndEvent) {
+        if (!e.over) return;
+        const id = String(e.active.id);
+        if (e.over.id === 'tray') {
+            setSeating(unseatGuest(seating, id));
+        } else {
+            const seat = Number(String(e.over.id).replace('seat-', ''));
+            setSeating(placeGuest(seating, id, seat));
+        }
+        clearSelection();
+    }
 
     function reset() {
         setSeating(emptySeating());
@@ -51,34 +73,31 @@ export function GameScreen() {
             style={{ background: 'var(--bg)' }}
             className="min-h-screen p-3 flex flex-col items-center gap-3"
         >
-            <Header />
+            <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+                <Header />
 
-            <Table seats={seats} selected={selectedSeat} onSeatClick={onSeatClick} />
+                <Table seats={seats} selected={selectedSeat} onSeatClick={onSeatClick} />
 
-            <div className="flex flex-wrap justify-center gap-2 min-h-[100px]">
-                {unseated.map((g) => (
-                    <button
-                        key={g.id}
-                        onClick={() => onGuestClick(g.id)}
-                        style={{
-                            border:
-                                selectedId === g.id
-                                    ? '3px solid var(--gold)'
-                                    : '3px solid transparent',
-                            borderRadius: 'var(--radius)',
-                            color: 'var(--ink)',
-                            fontSize: '0.7rem',
-                        }}
-                        className="flex flex-col items-center cursor-pointer"
-                    >
-                        <Face expression="neutral" skin={g.skin} size={56} />
-                        {g.name}
-                    </button>
-                ))}
-            </div>
-            <GuestPanel guest={selectedGuest} />
+                <Tray>
+                    {unseated.map((g) => (
+                        <DraggableGuest
+                            key={g.id}
+                            guest={g}
+                            selected={selectedId === g.id}
+                            onClick={() => onGuestClick(g.id)}
+                        />
+                    ))}
+                </Tray>
+                <GuestPanel
+                    key={selectedGuest?.id ?? 'none'}
+                    guest={selectedGuest}
+                    discovered={discovered}
+                    secretRevealed={selectedGuest ? revealed.includes(selectedGuest.id) : false}
+                    onClose={clearSelection}
+                />
 
-            <ActionPanel canServe={isComplete(seating)} onReset={reset} />
+                <ActionPanel canServe={isComplete(seating)} onReset={reset} />
+            </DndContext>
         </div>
     );
 }
