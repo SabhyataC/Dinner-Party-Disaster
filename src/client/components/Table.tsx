@@ -35,7 +35,7 @@ function Seat({
     return (
         <div
             ref={dropRef}
-            className={`seat-slot${isOver ? ' over' : ''}${isDragging ? ' dragging' : ''}`}
+            className={`seat-slot${isOver ? ' over' : ''}${isDragging ? ' dragging' : ''}${reaction ? ' speaking' : ''}`}
             style={{ left: `${50 + x * 36}%`, top: `${50 + y * 36}%` }}
         >
             <button

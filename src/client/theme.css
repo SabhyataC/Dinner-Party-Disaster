@@ -767,3 +767,7 @@ body {
         animation: none;
     }
 }
+
+.seat-slot.speaking {
+    z-index: 30;
+}
