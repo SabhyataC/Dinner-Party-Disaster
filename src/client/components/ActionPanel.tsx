@@ -1,23 +1,16 @@
-function LegendItem({ cls, label }: { cls: string; label: string }) {
-    return (
-        <span className="flex items-center gap-1">
-            <svg width="28" height="8">
-                <line x1="2" y1="4" x2="26" y2="4" className={`rel-line ${cls}`} />
-            </svg>
-            {label}
-        </span>
-    );
-}
+import type { SeatingStatus } from '../../shared/status';
 
 export function ActionPanel({
-    canServe,
+    status,
+    onServe,
     onReset,
     onHint,
     hintsLeft,
     canHint,
     attemptsLeft = 3,
 }: {
-    canServe: boolean;
+    status: SeatingStatus;
+    onServe: () => void;
     onReset: () => void;
     onHint: () => void;
     hintsLeft: number;
@@ -36,15 +29,17 @@ export function ActionPanel({
                 <button className="dpd-btn" disabled={!canHint} onClick={onHint}>
                     Hint ({hintsLeft})
                 </button>
-                <button className="dpd-btn" disabled={!canServe}>
+                <button
+                    className={`dpd-btn${status.canServe && attemptsLeft > 0 ? ' serve-ready' : ''}`}
+                    disabled={!status.canServe || attemptsLeft === 0}
+                    onClick={onServe}
+                >
                     Serve
                 </button>
             </div>
 
-            <div className="flex gap-3 text-xs">
-                <LegendItem cls="rel-like" label="Likes" />
-                <LegendItem cls="rel-dislike" label="Dislikes" />
-                <LegendItem cls="rel-secret" label="Secret" />
+            <div className={`status-msg status-${attemptsLeft === 0 ? 'invalid' : status.state}`} role="status" aria-live="polite">
+                {attemptsLeft === 0 ? 'No attempts left.' : status.message}
             </div>
 
             <div className="text-xs">

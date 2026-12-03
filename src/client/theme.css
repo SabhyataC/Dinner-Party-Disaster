@@ -726,3 +726,44 @@ body {
         animation: none;
     }
 }
+
+.status-msg {
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+}
+
+.status-msg.status-ready {
+    color: var(--happy);
+}
+
+.status-msg.status-invalid {
+    color: var(--unhappy);
+}
+
+.dpd-btn.serve-ready {
+    animation: serve-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes serve-pulse {
+
+    0%,
+    100% {
+        filter: brightness(1);
+    }
+
+    50% {
+        filter: brightness(1.2);
+    }
+}
+
+/* Fixes the "(0)" looking like "(o)" on the Hint button */
+.dpd-btn {
+    font-variant-numeric: lining-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dpd-btn.serve-ready {
+        animation: none;
+    }
+}

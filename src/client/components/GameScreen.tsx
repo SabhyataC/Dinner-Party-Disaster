@@ -10,12 +10,14 @@ import { ActionPanel } from './ActionPanel';
 import { Tray } from './Tray';
 import { RelationshipLegend } from './RelationshipLegend';
 import { RelationshipNote } from './RelationshipNote';
-import { emptySeating, isComplete, placeGuest, unseatGuest, type Seating } from '../../shared/placement';
+import { emptySeating, placeGuest, unseatGuest, type Seating } from '../../shared/placement';
 import { computeMoods } from '../../shared/mood';
 import { useReactions } from '../hooks/useReactions';
 import { visibleRelationships, relKey } from '../../shared/relationships';
 import { HintPanel } from './HintPanel';
 import { nextHint, MAX_HINTS } from '../../shared/hints';
+import { seatingStatus } from '../../shared/status';
+import { FeedbackLine } from './FeedbackLine';
 
 export function GameScreen() {
     const [seating, setSeating] = useState(emptySeating());
@@ -24,9 +26,20 @@ export function GameScreen() {
     const [discovered, setDiscovered] = useState<string[]>([]);
     const [hintsUsed, setHintsUsed] = useState(0);
     const [hintLog, setHintLog] = useState<string[]>([]);
+    const [attemptsUsed, setAttemptsUsed] = useState(0);
     const [revealed] = useState<string[]>(['benny']);
     const { active, react, clear: clearReactions } = useReactions();
     const moods = computeMoods(seating);
+    const status = seatingStatus(seating);
+    const reactions = Object.values(active);
+    const latest = reactions[reactions.length - 1];
+    const latestHint = hintLog[hintLog.length - 1];
+    const feedback = latest
+        ? `${GUESTS.find((g) => g.id === latest.guestId)?.name}: “${latest.line}”` +
+        (latest.moodDelta !== 0 ? ` (mood ${latest.moodDelta > 0 ? '+' : ''}${latest.moodDelta})` : '')
+        : latestHint
+            ? `Discovered: ${latestHint}`
+            : null;
     const [selectedRel, setSelectedRel] = useState<string | null>(null);
     const [hoverRel, setHoverRel] = useState<string | null>(null);
 
@@ -97,6 +110,11 @@ export function GameScreen() {
         setHintLog((l) => [...l, rule.hint]);
     }
 
+    function serve() {
+        if (!status.canServe || attemptsUsed >= 3) return;
+        setAttemptsUsed((n) => n + 1); // Day 4 starts the dinner here
+    }
+
     function reset() {
         setSeating(emptySeating());
         clearReactions();
@@ -126,6 +144,7 @@ export function GameScreen() {
                 />
                 <RelationshipLegend />
                 <RelationshipNote rel={activeRelObj} />
+                <FeedbackLine text={feedback} />
 
                 <Tray>
                     {unseated.map((g) => (
@@ -153,11 +172,13 @@ export function GameScreen() {
                     total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
                 />
                 <ActionPanel
-                    canServe={isComplete(seating)}
+                    status={status}
                     onReset={reset}
                     onHint={giveHint}
                     hintsLeft={MAX_HINTS - hintsUsed}
                     canHint={nextHint(discovered, hintsUsed) !== null}
+                    onServe={serve}
+                    attemptsLeft={3 - attemptsUsed}
                 />
             </DndContext>
         </div>
