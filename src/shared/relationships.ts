@@ -60,3 +60,5 @@ export function visibleRelationships(discoveredRuleIds: Set<string>): Relationsh
             : { ...r, type: 'unknown', strength: 0 },
     );
 }
+
+export const relKey = (r: Relationship) => [r.a, r.b].sort().join('|');

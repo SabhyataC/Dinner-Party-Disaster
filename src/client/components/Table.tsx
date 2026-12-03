@@ -3,6 +3,8 @@ import { SEAT_COUNT, seatPosition } from '../../shared/table';
 import { Face } from './Face';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { moodColor } from '../moodColor';
+import { RelationshipWeb } from './RelationshipWeb';
+import type { Relationship } from '../../shared/relationships';
 
 function Seat({
     index,
@@ -70,11 +72,19 @@ export function Table({
     seats,
     selected,
     moods,
+    relationships,
+    activeRel,
+    onRelHover,
+    onRelSelect,
     onSeatClick,
 }: {
     seats: (Guest | null)[];
     selected?: number | null;
     moods?: Record<string, number>; // guestId -> 0-100, falls back to startMood
+    relationships?: Relationship[];
+    activeRel?: string | null | undefined;
+    onRelHover?: ((key: string | null) => void) | undefined;
+    onRelSelect?: ((key: string) => void) | undefined;
     onSeatClick?: (i: number) => void;
 }) {
     return (
@@ -82,6 +92,15 @@ export function Table({
             <div className="table-top">
                 <span className="table-center">🕯️</span>
             </div>
+            {relationships && (
+                <RelationshipWeb
+                    seats={seats}
+                    relationships={relationships}
+                    activeKey={activeRel}
+                    onHover={onRelHover}
+                    onSelect={onRelSelect}
+                />
+            )}
             {Array.from({ length: SEAT_COUNT }, (_, i) => {
                 const guest = seats[i] ?? null;
                 const mood = guest ? (moods?.[guest.id] ?? guest.startMood) : 0;

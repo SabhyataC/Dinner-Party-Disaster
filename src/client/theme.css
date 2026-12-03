@@ -91,8 +91,6 @@ body {
 
 /* Relationship lines (drawn between seated guests) */
 .rel-line {
-    stroke-width: 4;
-    stroke-linecap: round;
     fill: none;
 }
 
@@ -509,4 +507,68 @@ body {
     border-radius: 99px;
     padding: 0 var(--space-2);
     font-size: 0.7rem;
+}
+
+/* Relationship web */
+.rel-web {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.rel-line {
+    animation: relDraw var(--t-slow) ease-out;
+}
+
+.rel-unknown {
+    opacity: 0.5;
+}
+
+@keyframes relDraw {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rel-line {
+        animation: none;
+        transition: none;
+    }
+}
+
+.rel-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2) var(--space-3);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 0.7rem;
+    color: var(--ink);
+}
+
+.rel-legend li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.rel-hit {
+    stroke: transparent;
+    stroke-width: 16px;
+    vector-effect: non-scaling-stroke;
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+.rel-note {
+    max-width: 360px;
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--ink);
+    margin: 0;
 }

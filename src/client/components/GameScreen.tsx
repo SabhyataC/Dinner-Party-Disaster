@@ -9,6 +9,10 @@ import { GuestPanel } from './GuestPanel';
 import { Header } from './Header';
 import { ActionPanel } from './ActionPanel';
 import { Tray } from './Tray';
+import { visibleRelationships } from '../../shared/relationships';
+import { RelationshipLegend } from './RelationshipLegend';
+import { RelationshipNote } from './RelationshipNote';
+import { relKey } from '../../shared/relationships';
 
 export function GameScreen() {
     const [seating, setSeating] = useState(emptySeating());
@@ -16,12 +20,19 @@ export function GameScreen() {
     const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
     const [discovered] = useState<string[]>(['marigold-1']);
     const [revealed] = useState<string[]>(['benny']);
+    const [selectedRel, setSelectedRel] = useState<string | null>(null);
+    const [hoverRel, setHoverRel] = useState<string | null>(null);
 
     const seats = seating.map((id) => GUESTS.find((g) => g.id === id) ?? null);
     const unseated = GUESTS.filter((g) => !seating.includes(g.id));
     const selectedGuest = GUESTS.find((g) => g.id === selectedId) ?? null;
     // Test values for now; 3.5 reactions and 3.7 hints will fill these in.
 
+
+    const rels = visibleRelationships(new Set(discovered));
+    const activeKey = hoverRel ?? selectedRel;
+    const activeRelObj =
+        rels.find((r) => relKey(r) === activeKey && seating.includes(r.a) && seating.includes(r.b)) ?? null;
 
     function clearSelection() {
         setSelectedId(null);
@@ -66,6 +77,7 @@ export function GameScreen() {
     function reset() {
         setSeating(emptySeating());
         clearSelection();
+        setSelectedRel(null);
     }
 
     return (
@@ -76,7 +88,17 @@ export function GameScreen() {
             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
                 <Header />
 
-                <Table seats={seats} selected={selectedSeat} onSeatClick={onSeatClick} />
+                <Table
+                    seats={seats}
+                    selected={selectedSeat}
+                    relationships={rels}
+                    activeRel={activeRelObj ? activeKey : null}
+                    onRelHover={setHoverRel}
+                    onRelSelect={(k) => setSelectedRel((p) => (p === k ? null : k))}
+                    onSeatClick={onSeatClick}
+                />
+                <RelationshipLegend />
+                <RelationshipNote rel={activeRelObj} />
 
                 <Tray>
                     {unseated.map((g) => (
