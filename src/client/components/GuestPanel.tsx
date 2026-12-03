@@ -3,6 +3,7 @@ import { Face } from './Face';
 import { moodColor } from '../moodColor';
 import { GUESTS } from '../../shared/data/guests';
 import { REL_STYLE, visibleRelationships } from '../../shared/relationships';
+import { moodBand, moodExpression } from '../../shared/mood';
 
 const REL_COLOR: Record<string, string> = {
     good: 'var(--happy)',
@@ -45,7 +46,7 @@ export function GuestPanel({
                             ×
                         </button>
                     )}
-                    <Face expression={guest.defaultExpression} skin={guest.skin} size={64} />
+                    <Face expression={moodExpression(m, guest.defaultExpression)} skin={guest.skin} size={64} />
                     <div className="flex-1">
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
                             {guest.name}
@@ -60,7 +61,10 @@ export function GuestPanel({
                                 </span>
                             ))}
                         </div>
-                        <span className="mood-bar" style={{ width: '100%', marginTop: 8 }}>
+                        <div className="mood-label">
+                            {moodBand(m).label} · {m}
+                        </div>
+                        <span className={`mood-bar band-${moodBand(m).id}`} style={{ width: '100%' }}>
                             <span
                                 className="mood-fill"
                                 style={{ width: `${m}%`, background: moodColor(m) }}

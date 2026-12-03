@@ -676,3 +676,53 @@ body {
         animation: none;
     }
 }
+
+.mood-label {
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.mood-bar.band-miserable {
+    animation: mood-shake 0.5s ease-in-out infinite;
+}
+
+.mood-bar.band-delighted .mood-fill {
+    animation: mood-glow 1.6s ease-in-out infinite;
+}
+
+@keyframes mood-shake {
+
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+
+    25% {
+        transform: translateX(-1.5px);
+    }
+
+    75% {
+        transform: translateX(1.5px);
+    }
+}
+
+@keyframes mood-glow {
+
+    0%,
+    100% {
+        filter: brightness(1);
+    }
+
+    50% {
+        filter: brightness(1.25);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .mood-bar.band-miserable,
+    .mood-bar.band-delighted .mood-fill {
+        animation: none;
+    }
+}

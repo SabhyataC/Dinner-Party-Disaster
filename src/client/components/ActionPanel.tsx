@@ -12,10 +12,16 @@ function LegendItem({ cls, label }: { cls: string; label: string }) {
 export function ActionPanel({
     canServe,
     onReset,
+    onHint,
+    hintsLeft,
+    canHint,
     attemptsLeft = 3,
 }: {
     canServe: boolean;
     onReset: () => void;
+    onHint: () => void;
+    hintsLeft: number;
+    canHint: boolean;
     attemptsLeft?: number;
 }) {
     return (
@@ -27,8 +33,8 @@ export function ActionPanel({
                 <button className="dpd-btn" onClick={onReset}>
                     Reset
                 </button>
-                <button className="dpd-btn" disabled>
-                    Hint
+                <button className="dpd-btn" disabled={!canHint} onClick={onHint}>
+                    Hint ({hintsLeft})
                 </button>
                 <button className="dpd-btn" disabled={!canServe}>
                     Serve

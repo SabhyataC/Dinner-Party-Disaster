@@ -14,12 +14,16 @@ import { emptySeating, isComplete, placeGuest, unseatGuest, type Seating } from 
 import { computeMoods } from '../../shared/mood';
 import { useReactions } from '../hooks/useReactions';
 import { visibleRelationships, relKey } from '../../shared/relationships';
+import { HintPanel } from './HintPanel';
+import { nextHint, MAX_HINTS } from '../../shared/hints';
 
 export function GameScreen() {
     const [seating, setSeating] = useState(emptySeating());
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
-    const [discovered] = useState<string[]>(['marigold-1']);
+    const [discovered, setDiscovered] = useState<string[]>([]);
+    const [hintsUsed, setHintsUsed] = useState(0);
+    const [hintLog, setHintLog] = useState<string[]>([]);
     const [revealed] = useState<string[]>(['benny']);
     const { active, react, clear: clearReactions } = useReactions();
     const moods = computeMoods(seating);
@@ -85,6 +89,14 @@ export function GameScreen() {
         clearSelection();
     }
 
+    function giveHint() {
+        const rule = nextHint(discovered, hintsUsed);
+        if (!rule) return;
+        setDiscovered((d) => [...d, rule.id]);
+        setHintsUsed((n) => n + 1);
+        setHintLog((l) => [...l, rule.hint]);
+    }
+
     function reset() {
         setSeating(emptySeating());
         clearReactions();
@@ -135,7 +147,18 @@ export function GameScreen() {
                     reaction={selectedGuest ? active[selectedGuest.id]?.line : undefined}
                 />
 
-                <ActionPanel canServe={isComplete(seating)} onReset={reset} />
+                <HintPanel
+                    hints={hintLog}
+                    known={discovered.length}
+                    total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
+                />
+                <ActionPanel
+                    canServe={isComplete(seating)}
+                    onReset={reset}
+                    onHint={giveHint}
+                    hintsLeft={MAX_HINTS - hintsUsed}
+                    canHint={nextHint(discovered, hintsUsed) !== null}
+                />
             </DndContext>
         </div>
     );

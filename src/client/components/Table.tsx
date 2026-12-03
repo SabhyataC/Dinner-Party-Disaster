@@ -2,10 +2,11 @@ import type { Guest } from '../../shared/types';
 import { SEAT_COUNT, seatPosition } from '../../shared/table';
 import { Face } from './Face';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { moodColor } from '../moodColor';
 import { RelationshipWeb } from './RelationshipWeb';
 import type { Relationship } from '../../shared/relationships';
 import type { Reaction } from '../../shared/reactions';
+import { moodColor } from '../moodColor';
+import { moodBand, moodExpression } from '../../shared/mood';
 
 function Seat({
     index,
@@ -56,14 +57,14 @@ function Seat({
                         <span key={guest.id} className="seat-face">
                             <span className={`seat-react${reaction ? ` react-${reaction.expression}` : ''}`}>
                                 <Face
-                                    expression={reaction?.expression ?? guest.defaultExpression}
+                                    expression={reaction?.expression ?? moodExpression(mood, guest.defaultExpression)}
                                     skin={guest.skin}
                                     size={64}
                                 />
                             </span>
                         </span>
                         <span className="seat-name">{guest.name}</span>
-                        <span className="mood-bar">
+                        <span className={`mood-bar band-${moodBand(mood).id}`}>
                             <span
                                 className="mood-fill"
                                 style={{ width: `${mood}%`, background: moodColor(mood) }}
