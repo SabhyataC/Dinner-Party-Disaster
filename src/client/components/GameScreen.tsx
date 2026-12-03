@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { GUESTS } from '../../shared/data/guests';
-import { emptySeating, isComplete, placeGuest, unseatGuest } from '../../shared/placement';
 import { Table } from './Table';
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
@@ -9,10 +8,12 @@ import { GuestPanel } from './GuestPanel';
 import { Header } from './Header';
 import { ActionPanel } from './ActionPanel';
 import { Tray } from './Tray';
-import { visibleRelationships } from '../../shared/relationships';
 import { RelationshipLegend } from './RelationshipLegend';
 import { RelationshipNote } from './RelationshipNote';
-import { relKey } from '../../shared/relationships';
+import { emptySeating, isComplete, placeGuest, unseatGuest, type Seating } from '../../shared/placement';
+import { computeMoods } from '../../shared/mood';
+import { useReactions } from '../hooks/useReactions';
+import { visibleRelationships, relKey } from '../../shared/relationships';
 
 export function GameScreen() {
     const [seating, setSeating] = useState(emptySeating());
@@ -20,6 +21,8 @@ export function GameScreen() {
     const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
     const [discovered] = useState<string[]>(['marigold-1']);
     const [revealed] = useState<string[]>(['benny']);
+    const { active, react, clear: clearReactions } = useReactions();
+    const moods = computeMoods(seating);
     const [selectedRel, setSelectedRel] = useState<string | null>(null);
     const [hoverRel, setHoverRel] = useState<string | null>(null);
 
@@ -33,6 +36,13 @@ export function GameScreen() {
     const activeKey = hoverRel ?? selectedRel;
     const activeRelObj =
         rels.find((r) => relKey(r) === activeKey && seating.includes(r.a) && seating.includes(r.b)) ?? null;
+    const flashKeys = Object.values(active).map((r) => [r.guestId, r.other].sort().join('|'));
+
+
+    function applySeating(next: Seating) {
+        react(seating, next);
+        setSeating(next);
+    }
 
     function clearSelection() {
         setSelectedId(null);
@@ -41,7 +51,7 @@ export function GameScreen() {
 
     function onSeatClick(i: number) {
         if (selectedId) {
-            setSeating(placeGuest(seating, selectedId, i));
+            applySeating(placeGuest(seating, selectedId, i));
             clearSelection();
         } else {
             setSelectedSeat(i);
@@ -51,13 +61,14 @@ export function GameScreen() {
 
     function onGuestClick(id: string) {
         if (selectedSeat !== null && seating[selectedSeat] === null) {
-            setSeating(placeGuest(seating, id, selectedSeat));
+            applySeating(placeGuest(seating, id, selectedSeat));
             clearSelection();
         } else {
             setSelectedId(id);
             setSelectedSeat(null);
         }
     }
+
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
     );
@@ -66,16 +77,17 @@ export function GameScreen() {
         if (!e.over) return;
         const id = String(e.active.id);
         if (e.over.id === 'tray') {
-            setSeating(unseatGuest(seating, id));
+            applySeating(unseatGuest(seating, id));
         } else {
             const seat = Number(String(e.over.id).replace('seat-', ''));
-            setSeating(placeGuest(seating, id, seat));
+            applySeating(placeGuest(seating, id, seat));
         }
         clearSelection();
     }
 
     function reset() {
         setSeating(emptySeating());
+        clearReactions();
         clearSelection();
         setSelectedRel(null);
     }
@@ -96,6 +108,9 @@ export function GameScreen() {
                     onRelHover={setHoverRel}
                     onRelSelect={(k) => setSelectedRel((p) => (p === k ? null : k))}
                     onSeatClick={onSeatClick}
+                    moods={moods}
+                    reactions={active}
+                    flashKeys={flashKeys}
                 />
                 <RelationshipLegend />
                 <RelationshipNote rel={activeRelObj} />
@@ -116,6 +131,8 @@ export function GameScreen() {
                     discovered={discovered}
                     secretRevealed={selectedGuest ? revealed.includes(selectedGuest.id) : false}
                     onClose={clearSelection}
+                    mood={selectedGuest ? moods[selectedGuest.id] : undefined}
+                    reaction={selectedGuest ? active[selectedGuest.id]?.line : undefined}
                 />
 
                 <ActionPanel canServe={isComplete(seating)} onReset={reset} />

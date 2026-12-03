@@ -572,3 +572,107 @@ body {
     color: var(--ink);
     margin: 0;
 }
+
+/* Reactions */
+.seat-bubble-pos {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 130px;
+    margin-bottom: 8px;
+    z-index: 20;
+    pointer-events: none;
+}
+
+.seat-bubble-pos .bubble {
+    font-size: 0.7rem;
+    line-height: 1.2;
+    text-align: center;
+    padding: var(--space-1) var(--space-2);
+}
+
+.seat-bubble-pos .bubble::after {
+    left: 50%;
+    margin-left: -7px;
+}
+
+.seat-react {
+    display: inline-block;
+}
+
+.react-happy,
+.react-surprised {
+    animation: reactHop 500ms var(--ease-pop);
+}
+
+.react-angry {
+    animation: reactShake 400ms ease-in-out;
+}
+
+.react-confused,
+.react-embarrassed {
+    animation: reactTilt 600ms ease-in-out;
+}
+
+@keyframes reactHop {
+    40% {
+        transform: translateY(-10px) scale(1.1);
+    }
+}
+
+@keyframes reactShake {
+
+    20%,
+    60% {
+        transform: translateX(-5px);
+    }
+
+    40%,
+    80% {
+        transform: translateX(5px);
+    }
+}
+
+@keyframes reactTilt {
+
+    30% {
+        transform: rotate(-10deg);
+    }
+
+    70% {
+        transform: rotate(10deg);
+    }
+}
+
+.mood-fill {
+    transition: width var(--t-med) var(--ease-pop), background var(--t-med);
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .react-happy,
+    .react-surprised,
+    .react-angry,
+    .react-confused,
+    .react-embarrassed {
+        animation: none;
+    }
+}
+
+.rel-flash {
+    animation: relFlash 700ms ease-in-out 2;
+}
+
+@keyframes relFlash {
+    50% {
+        filter: drop-shadow(0 0 4px var(--gold)) drop-shadow(0 0 4px var(--gold));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rel-flash {
+        animation: none;
+    }
+}

@@ -20,11 +20,12 @@ export function GuestPanel({
     onClose
 }: {
     guest: Guest | null;
-    mood?: number;
+    mood?: number | undefined;
     discovered?: string[]; // rule ids the player has found out
-    reaction?: string; // latest reaction line (filled in 3.5)
+    reaction?: string | undefined; // latest reaction line (filled in 3.5)
     secretRevealed?: boolean;
     onClose?: () => void;
+
 }) {
     const m = guest ? (mood ?? guest.startMood) : 0;
     const rels = guest

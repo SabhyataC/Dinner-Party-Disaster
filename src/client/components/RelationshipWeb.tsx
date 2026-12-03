@@ -15,12 +15,14 @@ export function RelationshipWeb({
     seats,
     relationships,
     activeKey,
+    flashKeys,
     onHover,
     onSelect,
 }: {
     seats: (Guest | null)[];
     relationships: Relationship[];
     activeKey?: string | null | undefined;
+    flashKeys?: string[] | undefined;
     onHover?: ((key: string | null) => void) | undefined;
     onSelect?: ((key: string) => void) | undefined;
 }) {
@@ -49,9 +51,10 @@ export function RelationshipWeb({
                 const style = REL_STYLE[r.type];
                 const k = relKey(r);
                 const active = activeKey === k;
+                const flash = flashKeys?.includes(k) ?? false;
 
                 return (
-                    <g key={`${k}-${ia}-${ib}-${r.type}`}>
+                    <g key={`${k}-${ia}-${ib}-${r.type}`} className={flash ? 'rel-flash' : undefined}>
                         <line
                             className={`rel-line rel-${r.type}${active ? ' rel-active' : ''}`}
                             x1={x1}
