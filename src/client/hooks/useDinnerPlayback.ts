@@ -10,6 +10,7 @@ export function useDinnerPlayback(state: SimState | null, onFinish?: () => void)
   const tRef = useRef(0);
   const done = useRef(false);
   const onFinishRef = useRef(onFinish);
+  const rate = useRef(1);
 
   useEffect(() => {
     onFinishRef.current = onFinish;
@@ -30,7 +31,7 @@ export function useDinnerPlayback(state: SimState | null, onFinish?: () => void)
     let last = performance.now();
     let id = 0;
     const tick = (now: number) => {
-      tRef.current = Math.min(tRef.current + (now - last), DINNER_MS);
+      tRef.current = Math.min(tRef.current + (now - last) * rate.current, DINNER_MS);
       last = now;
       if (tRef.current >= DINNER_MS) {
         finish();
@@ -43,7 +44,8 @@ export function useDinnerPlayback(state: SimState | null, onFinish?: () => void)
     return () => cancelAnimationFrame(id);
   }, [playing, finish]);
 
-  const play = useCallback(() => {
+  const play = useCallback((speed = 1) => {
+    rate.current = speed;
     done.current = false;
     tRef.current = 0;
     setT(0);

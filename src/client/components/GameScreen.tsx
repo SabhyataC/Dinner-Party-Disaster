@@ -17,7 +17,9 @@ import { HintPanel } from './HintPanel';
 import { nextHint, MAX_HINTS } from '../../shared/hints';
 import { seatingStatus } from '../../shared/status';
 import { FeedbackLine } from './FeedbackLine';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { ResultsPanel } from './ResultsPanel';
+import { buildResults, canServeAgain, type DinnerResults, type ServingRecord } from '../../shared/results';
 import { runDinner } from '../../shared/simulation/simulate';
 import { buildDialogue } from '../../shared/simulation/dialogue';
 import { snapshotRules } from '../../shared/simulation/snapshot';
@@ -34,10 +36,14 @@ export function GameScreen() {
     const [hintsUsed, setHintsUsed] = useState(0);
     const [hintLog, setHintLog] = useState<string[]>([]);
     const [attemptsUsed, setAttemptsUsed] = useState(0);
-    const [revealed] = useState<string[]>(['benny']);
+    const [revealed, setRevealed] = useState<string[]>([]);
+    const [results, setResults] = useState<DinnerResults | null>(null);
+    const [history, setHistory] = useState<ServingRecord[]>([]);
+    const fresh = useRef(false); // true only for a real serving, not a replay
+    const seatingAtServe = useRef<Seating>(emptySeating());
     const { active, react, clear: clearReactions } = useReactions();
     const [sim, setSim] = useState<SimState | null>(null);
-    const { frame, playing, play } = useDinnerPlayback(sim);
+    const { frame, playing, play } = useDinnerPlayback(sim, finishDinner);
     const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim]);
     const moods = computeMoods(seating);
     const status = seatingStatus(seating);
@@ -145,12 +151,30 @@ export function GameScreen() {
         setHintLog((l) => [...l, rule.hint]);
     }
 
+    function finishDinner() {
+        if (!sim) return;
+        const r = buildResults(seatingAtServe.current, sim, attemptsUsed);
+        setResults(r);
+        if (!fresh.current) return;
+        fresh.current = false;
+        setRevealed((cur) => [...new Set([...cur, ...r.secrets])]);
+        setHistory((h) => [...h, { serving: r.score.serving, total: r.score.total, caption: r.caption }]);
+    }
+
     function serve() {
-        if (!status.canServe || attemptsUsed >= 3 || playing) return;
+        if (!status.canServe || !canServeAgain(attemptsUsed) || playing) return;
+        fresh.current = true;
+        seatingAtServe.current = seating;
+        setResults(null);
         setAttemptsUsed((n) => n + 1);
         // placeholder seed; Day 6 replaces it with the daily challenge id
         setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor('day-1')));
         play();
+    }
+
+    function replay(speed: number) {
+        if (playing || !sim) return;
+        play(speed);
     }
 
     function reset() {
@@ -213,6 +237,17 @@ export function GameScreen() {
                     known={discovered.length}
                     total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
                 />
+                {results && !playing && (
+                    <ResultsPanel
+                        results={results}
+                        history={history}
+                        challengeId="day-1"
+                        revealed={revealed}
+                        onReplay={() => replay(1)}
+                        onSlowReplay={() => replay(0.4)}
+                        onRetry={() => setResults(null)}
+                    />
+                )}
                 <ActionPanel
                     status={status}
                     onReset={reset}
