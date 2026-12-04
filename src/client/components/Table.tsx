@@ -7,6 +7,7 @@ import type { Relationship } from '../../shared/relationships';
 import type { Reaction } from '../../shared/reactions';
 import { moodColor } from '../moodColor';
 import { moodBand, moodExpression } from '../../shared/mood';
+import type { Expression } from '../../shared/types';
 
 function Seat({
     index,
@@ -14,6 +15,9 @@ function Seat({
     mood,
     selected,
     reaction,
+    simFace,
+    lit,
+    bubble,
     onClick,
 
 }: {
@@ -22,6 +26,9 @@ function Seat({
     mood: number;
     selected: boolean;
     reaction: Reaction | undefined;
+    simFace: Expression | null | undefined;
+    lit: boolean;
+    bubble: string | null | undefined;
     onClick: () => void;
 }) {
     const { setNodeRef: dropRef, isOver } = useDroppable({ id: `seat-${index}` });
@@ -35,7 +42,7 @@ function Seat({
     return (
         <div
             ref={dropRef}
-            className={`seat-slot${isOver ? ' over' : ''}${isDragging ? ' dragging' : ''}${reaction ? ' speaking' : ''}`}
+            className={`seat-slot${isOver ? ' over' : ''}${isDragging ? ' dragging' : ''}${reaction || bubble ? ' speaking' : ''}`}
             style={{ left: `${50 + x * 36}%`, top: `${50 + y * 36}%` }}
         >
             <button
@@ -47,6 +54,9 @@ function Seat({
                     transform: transform
                         ? `translate3d(${transform.x}px, ${transform.y}px, 0)`
                         : undefined,
+                    boxShadow: lit ? '0 0 0 4px #e7b86b, 0 0 18px #e7b86b' : undefined,
+                    borderRadius: '16px',
+                    transition: 'box-shadow .2s',
                 }}
                 onClick={onClick}
                 aria-pressed={selected}
@@ -57,7 +67,7 @@ function Seat({
                         <span key={guest.id} className="seat-face">
                             <span className={`seat-react${reaction ? ` react-${reaction.expression}` : ''}`}>
                                 <Face
-                                    expression={reaction?.expression ?? moodExpression(mood, guest.defaultExpression)}
+                                    expression={simFace ?? reaction?.expression ?? moodExpression(mood, guest.defaultExpression)}
                                     skin={guest.skin}
                                     size={64}
                                 />
@@ -75,9 +85,9 @@ function Seat({
                     <span>{index + 1}</span>
                 )}
             </button>
-            {reaction && (
+            {(bubble || reaction) && (
                 <div className="seat-bubble-pos" aria-live="polite">
-                    <div className="bubble">{reaction.line}</div>
+                    <div className="bubble">{bubble ?? reaction?.line}</div>
                 </div>
             )}
         </div>
@@ -90,6 +100,9 @@ export function Table({
     moods,
     relationships,
     reactions,
+    simFaces,
+    lit,
+    bubbles,
     flashKeys,
     activeRel,
     onRelHover,
@@ -101,6 +114,9 @@ export function Table({
     moods?: Record<string, number>; // guestId -> 0-100, falls back to startMood
     relationships?: Relationship[];
     reactions?: Record<string, Reaction> | undefined;
+    simFaces?: Record<string, Expression | null> | undefined;
+    lit?: string[] | undefined;
+    bubbles?: Record<string, string> | undefined;
     flashKeys?: string[] | undefined;
     activeRel?: string | null | undefined;
     onRelHover?: ((key: string | null) => void) | undefined;
@@ -133,6 +149,9 @@ export function Table({
                         mood={mood}
                         selected={selected === i}
                         reaction={guest ? reactions?.[guest.id] : undefined}
+                        simFace={guest ? simFaces?.[guest.id] : undefined}
+                        lit={!!guest && !!lit?.includes(guest.id)}
+                        bubble={guest ? bubbles?.[guest.id] : undefined}
                         onClick={() => onSeatClick?.(i)}
                     />
                 );

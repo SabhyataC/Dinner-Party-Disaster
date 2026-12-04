@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { GUESTS } from '../../shared/data/guests';
 import { Table } from './Table';
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -18,6 +17,14 @@ import { HintPanel } from './HintPanel';
 import { nextHint, MAX_HINTS } from '../../shared/hints';
 import { seatingStatus } from '../../shared/status';
 import { FeedbackLine } from './FeedbackLine';
+import { useMemo, useState } from 'react';
+import { runDinner } from '../../shared/simulation/simulate';
+import { buildDialogue } from '../../shared/simulation/dialogue';
+import { snapshotRules } from '../../shared/simulation/snapshot';
+import { seedFor } from '../../shared/simulation/rng';
+import type { SimState } from '../../shared/simulation/types';
+import { useDinnerPlayback } from '../hooks/useDinnerPlayback';
+import type { Expression } from '../../shared/types';
 
 export function GameScreen() {
     const [seating, setSeating] = useState(emptySeating());
@@ -29,17 +36,45 @@ export function GameScreen() {
     const [attemptsUsed, setAttemptsUsed] = useState(0);
     const [revealed] = useState<string[]>(['benny']);
     const { active, react, clear: clearReactions } = useReactions();
+    const [sim, setSim] = useState<SimState | null>(null);
+    const { frame, playing, play } = useDinnerPlayback(sim);
+    const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim]);
     const moods = computeMoods(seating);
     const status = seatingStatus(seating);
     const reactions = Object.values(active);
     const latest = reactions[reactions.length - 1];
     const latestHint = hintLog[hintLog.length - 1];
-    const feedback = latest
+    const baseFeedback = latest
         ? `${GUESTS.find((g) => g.id === latest.guestId)?.name}: “${latest.line}”` +
         (latest.moodDelta !== 0 ? ` (mood ${latest.moodDelta > 0 ? '+' : ''}${latest.moodDelta})` : '')
         : latestHint
             ? `Discovered: ${latestHint}`
             : null;
+
+    const speaker = frame?.bubble
+        ? GUESTS.find((g) => g.id === frame.bubble!.guestId)?.name
+        : null;
+    const line = frame?.activeEventId ? lines[frame.activeEventId] : null;
+    const dinnerText =
+        playing && frame
+            ? `${frame.windowLabel}${line ? ` — ${speaker}: “${line}”` : ''}`
+            : null;
+
+    const simFaces: Record<string, Expression | null> | undefined =
+        playing && frame
+            ? Object.fromEntries(
+                Object.entries(frame.guests).map(([id, st]) => [
+                    id,
+                    st === 'idle' || st === 'speaking' ? null : st,
+                ]),
+            )
+            : undefined;
+    const lit = playing && frame ? frame.highlight : undefined;
+
+    const bubbles: Record<string, string> | undefined =
+        playing && frame?.bubble && line ? { [frame.bubble.guestId]: line } : undefined;
+
+    const feedback = dinnerText ?? baseFeedback;
     const [selectedRel, setSelectedRel] = useState<string | null>(null);
     const [hoverRel, setHoverRel] = useState<string | null>(null);
 
@@ -111,11 +146,15 @@ export function GameScreen() {
     }
 
     function serve() {
-        if (!status.canServe || attemptsUsed >= 3) return;
-        setAttemptsUsed((n) => n + 1); // Day 4 starts the dinner here
+        if (!status.canServe || attemptsUsed >= 3 || playing) return;
+        setAttemptsUsed((n) => n + 1);
+        // placeholder seed; Day 6 replaces it with the daily challenge id
+        setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor('day-1')));
+        play();
     }
 
     function reset() {
+        if (playing) return;
         setSeating(emptySeating());
         clearReactions();
         clearSelection();
@@ -140,6 +179,9 @@ export function GameScreen() {
                     onSeatClick={onSeatClick}
                     moods={moods}
                     reactions={active}
+                    simFaces={simFaces}
+                    lit={lit}
+                    bubbles={bubbles}
                     flashKeys={flashKeys}
                 />
                 <RelationshipLegend />
