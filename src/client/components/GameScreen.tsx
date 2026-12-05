@@ -18,6 +18,7 @@ import { nextHint, MAX_HINTS } from '../../shared/hints';
 import { seatingStatus } from '../../shared/status';
 import { FeedbackLine } from './FeedbackLine';
 import { useMemo, useRef, useState } from 'react';
+import { dailyId } from '../../shared/daily';
 import { ResultsPanel } from './ResultsPanel';
 import { buildResults, canServeAgain, type DinnerResults, type ServingRecord } from '../../shared/results';
 import { runDinner } from '../../shared/simulation/simulate';
@@ -29,6 +30,7 @@ import { useDinnerPlayback } from '../hooks/useDinnerPlayback';
 import type { Expression } from '../../shared/types';
 
 export function GameScreen() {
+    const challengeId = dailyId();
     const [seating, setSeating] = useState(emptySeating());
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
@@ -167,8 +169,7 @@ export function GameScreen() {
         seatingAtServe.current = seating;
         setResults(null);
         setAttemptsUsed((n) => n + 1);
-        // placeholder seed; Day 6 replaces it with the daily challenge id
-        setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor('day-1')));
+        setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor(challengeId)));
         play();
     }
 
@@ -241,7 +242,7 @@ export function GameScreen() {
                     <ResultsPanel
                         results={results}
                         history={history}
-                        challengeId="day-1"
+                        challengeId={challengeId}
                         revealed={revealed}
                         onReplay={() => replay(1)}
                         onSlowReplay={() => replay(0.4)}

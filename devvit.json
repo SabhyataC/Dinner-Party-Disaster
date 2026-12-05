@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-  "name": "dinnerpartydisaster",
+  "name": "dpd-dinnerparty",
   "post": {
     "dir": "dist/client",
     "entrypoints": {
@@ -20,18 +20,11 @@
   "menu": {
     "items": [
       {
-        "label": "Create a new post",
-        "description": "dinnerpartydisaster",
+        "label": "Create Dinner Party Disaster post",
+        "description": "Post today's Dinner Party Disaster",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
-      },
-      {
-        "label": "Example form",
-        "description": "Show a simple form",
-        "location": "subreddit",
-        "forUserType": "moderator",
-        "endpoint": "/internal/menu/example-form"
       }
     ]
   },
