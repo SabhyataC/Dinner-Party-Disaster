@@ -2,6 +2,7 @@ import { GUESTS } from './data/guests';
 import type { Seating } from './placement';
 import { evaluate } from './rules';
 import type { SimState } from './simulation/types';
+import type { Guest } from './types';
 
 export const SCORE_MAX = 1000;
 export const MAX_SERVINGS = 3;
@@ -32,9 +33,9 @@ const clampServing = (n: number) => Math.min(MAX_SERVINGS, Math.max(1, Math.floo
 
 // Hard rules = the seating must work. Harmony = soft preferences met, so a chaotic but
 // well-seated dinner is not punished twice. Happiness = guest moods after the dinner.
-export function scoreDinner(seating: Seating, sim: SimState, serving: number): ScoreBreakdown {
+export function scoreDinner(seating: Seating, sim: SimState, serving: number, guests: readonly Guest[] = GUESTS): ScoreBreakdown {
     const n = clampServing(serving);
-    const results = evaluate(seating).results;
+    const results = evaluate(seating, guests).results;
     const hardRules = results.filter((r) => r.hard);
     const softRules = results.filter((r) => !r.hard);
     const hardMet = hardRules.filter((r) => r.satisfied).length;

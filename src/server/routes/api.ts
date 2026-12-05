@@ -60,7 +60,8 @@ api.post('/serve', async (c) => {
     return c.json<ServeResponse>({ type: 'serve', challengeId: day, results: out.results, stats: out.stats, board: out.board });
   } catch (error) {
     console.error('API Serve Error:', error);
-    return c.json<ErrorResponse>({ status: 'error', message: 'Could not serve the dinner' }, 500);
+    const detail = error instanceof Error ? error.message : 'unknown error';
+    return c.json<ErrorResponse>({ status: 'error', message: `Could not serve the dinner: ${detail}` }, 500);
   }
 });
 

@@ -88,4 +88,13 @@ describe('server game logic', () => {
         expect(st.bestStreak).toBe(2);
         expect(st.played).toBe(3);
     });
+
+    it('gives the serving back when saving fails', async () => {
+        const s = fakeStore();
+        const broken: Store = { ...s, zAdd: async () => { throw new Error('redis down'); } };
+        await expect(serveDinner(broken, DAY, 'amy', good)).rejects.toThrow('redis down');
+        // the failed attempt did not use up a serving
+        const outs = await Promise.all([1, 2, 3].map(() => serveDinner(s, DAY, 'amy', good)));
+        expect(outs.every((o) => o.ok)).toBe(true);
+    });
 });

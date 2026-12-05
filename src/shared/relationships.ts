@@ -1,5 +1,5 @@
 import { GUESTS } from './data/guests';
-import type { GuestRule } from './types';
+import type { Guest, GuestRule } from './types';
 
 export type RelType = 'friend' | 'hostile' | 'neutral' | 'unknown';
 
@@ -27,10 +27,10 @@ function typeOf(rule: GuestRule): RelType {
     return 'neutral'; // opposite rules
 }
 
-export function buildRelationships(): Relationship[] {
+export function buildRelationships(guests: readonly Guest[] = GUESTS): Relationship[] {
     const found = new Map<string, Relationship>();
 
-    for (const g of GUESTS) {
+    for (const g of guests) {
         for (const r of g.rules) {
             const k = key(r.owner, r.target);
             const strength = Math.min(1, r.weight / 30);
@@ -42,10 +42,10 @@ export function buildRelationships(): Relationship[] {
     }
 
     const all: Relationship[] = [];
-    for (let i = 0; i < GUESTS.length; i++) {
-        for (let j = i + 1; j < GUESTS.length; j++) {
-            const a = GUESTS[i]!.id;
-            const b = GUESTS[j]!.id;
+    for (let i = 0; i < guests.length; i++) {
+        for (let j = i + 1; j < guests.length; j++) {
+            const a = guests[i]!.id;
+            const b = guests[j]!.id;
             all.push(found.get(key(a, b)) ?? { a, b, type: 'unknown', strength: 0, ruleId: null });
         }
     }
@@ -53,8 +53,8 @@ export function buildRelationships(): Relationship[] {
 }
 
 // What the player sees: undiscovered relationships show as 'unknown'.
-export function visibleRelationships(discoveredRuleIds: Set<string>): Relationship[] {
-    return buildRelationships().map((r) =>
+export function visibleRelationships(discoveredRuleIds: Set<string>, guests: readonly Guest[] = GUESTS): Relationship[] {
+    return buildRelationships(guests).map((r) =>
         r.ruleId && discoveredRuleIds.has(r.ruleId)
             ? r
             : { ...r, type: 'unknown', strength: 0 },

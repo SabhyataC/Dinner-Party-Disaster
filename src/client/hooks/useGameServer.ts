@@ -31,7 +31,7 @@ export function useGameServer(): ServerState {
 export type ServeResult =
     | { kind: 'ok'; data: ServeResponse }
     | { kind: 'no_servings' }
-    | { kind: 'failed' };
+    | { kind: 'failed'; reason: string };
 
 export async function serveOnServer(seating: readonly (string | null)[]): Promise<ServeResult> {
     try {
@@ -42,9 +42,11 @@ export async function serveOnServer(seating: readonly (string | null)[]): Promis
         });
         if (res.status === 409) return { kind: 'no_servings' };
         const data: unknown = await res.json();
-        return res.ok && isServeResponse(data) ? { kind: 'ok', data } : { kind: 'failed' };
+        if (res.ok && isServeResponse(data)) return { kind: 'ok', data };
+        const message = typeof data === 'object' && data !== null && 'message' in data ? String(data.message) : `status ${res.status}`;
+        return { kind: 'failed', reason: message };
     } catch {
-        return { kind: 'failed' };
+        return { kind: 'failed', reason: 'no connection' };
     }
 }
 

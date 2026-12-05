@@ -1,4 +1,4 @@
-import type { Expression } from './types';
+import type { Expression, Guest } from './types';
 import type { Seating } from './placement';
 import { evaluate, type RuleResult } from './rules';
 import { GUESTS } from './data/guests';
@@ -19,8 +19,8 @@ const GENERIC: Partial<Record<Expression, string>> = {
     confused: 'Hmm. Not quite what I hoped for.',
 };
 
-function lineFor(r: RuleResult): string {
-    const g = GUESTS.find((x) => x.id === r.owner)!;
+function lineFor(r: RuleResult, guests: readonly Guest[]): string {
+    const g = guests.find((x) => x.id === r.owner)!;
     const rule = g.rules.find((x) => x.id === r.ruleId)!;
     const authored = g.ruleReactions[rule.type] ?? null;
 
@@ -40,12 +40,12 @@ const weight = (r: RuleResult) => (r.satisfied ? (r.hard ? 2 : 1) : r.hard ? 4 :
 
 // Compares two seatings and returns who reacts to the change.
 // Only rules whose status changed count, so unrelated guests stay quiet.
-export function reactionsFor(prev: Seating, next: Seating): Reaction[] {
-    const before = new Map(evaluate(prev).results.map((r) => [r.ruleId, r]));
+export function reactionsFor(prev: Seating, next: Seating, guests: readonly Guest[] = GUESTS): Reaction[] {
+    const before = new Map(evaluate(prev, guests).results.map((r) => [r.ruleId, r]));
     const best = new Map<string, RuleResult>();
     const totals = new Map<string, number>();
 
-    for (const r of evaluate(next).results) {
+    for (const r of evaluate(next, guests).results) {
         const old = before.get(r.ruleId);
         if (old && old.satisfied === r.satisfied) continue;
         totals.set(r.owner, (totals.get(r.owner) ?? 0) + r.moodChange - (old?.moodChange ?? 0));
@@ -58,7 +58,7 @@ export function reactionsFor(prev: Seating, next: Seating): Reaction[] {
         ruleId: r.ruleId,
         other: r.target,
         expression: r.reaction,
-        line: lineFor(r),
+        line: lineFor(r, guests),
         outcome: r.outcome,
         moodDelta: totals.get(r.owner) ?? 0,
     }));

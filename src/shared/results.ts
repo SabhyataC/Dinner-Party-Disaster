@@ -5,6 +5,7 @@ import { evaluate } from './rules';
 import { MAX_SERVINGS, SCORE_MAX, scoreDinner, type ScoreBreakdown } from './scoring';
 import { featuredChain, type Escalation } from './simulation/chain';
 import type { SimEvent, SimState } from './simulation/types';
+import type { Guest } from './types';
 
 export type RuleLine = { id: string; description: string; satisfied: boolean; hard: boolean };
 
@@ -48,8 +49,8 @@ export function revealedSecrets(sim: SimState, perfect: boolean): string[] {
     return GUESTS.filter((g) => ids.has(g.id)).map((g) => g.id);
 }
 
-export function buildResults(seating: Seating, sim: SimState, serving: number): DinnerResults {
-    const score = scoreDinner(seating, sim, serving);
+export function buildResults(seating: Seating, sim: SimState, serving: number, guests: readonly Guest[] = GUESTS): DinnerResults {
+    const score = scoreDinner(seating, sim, serving, guests);
     const perfect = score.perfect > 0;
     const chain = featuredChain(sim);
     const featured = chain ? chain.eventIds.flatMap((id) => sim.events[id]?.guestIds ?? []) : [];
@@ -63,7 +64,7 @@ export function buildResults(seating: Seating, sim: SimState, serving: number): 
         funniest: funniestMoment(sim),
         secrets: revealedSecrets(sim, perfect),
         guestMoods: GUESTS.map((g) => ({ id: g.id, name: g.name, mood: Math.round(sim.moods[g.id] ?? g.startMood) })),
-        rules: evaluate(seating).results.map((r) => ({
+        rules: evaluate(seating, guests).results.map((r) => ({
             id: r.ruleId,
             description: r.explanation,
             satisfied: r.satisfied,

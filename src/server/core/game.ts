@@ -1,4 +1,4 @@
-import { GUESTS } from '../../shared/data/guests';
+import { puzzleFor } from '../../shared/puzzles';
 import { buildResults, type DinnerResults } from '../../shared/results';
 import { MAX_SERVINGS } from '../../shared/scoring';
 import { runDinner } from '../../shared/simulation/simulate';
@@ -99,27 +99,34 @@ export async function serveDinner(store: Store, day: string, user: string, rawSe
     await store.expire(slotKey(day, user), TTL_SECONDS);
     if (n > MAX_SERVINGS) return { ok: false, reason: 'no_servings' };
 
-    const sim = runDinner(GUESTS, seating, snapshotRules(seating), seedFor(day));
-    const results = buildResults(seating, sim, n);
-    const record: StoredServing = {
-        serving: n,
-        total: results.score.total,
-        caption: results.caption,
-        seating,
-        secrets: results.secrets,
-    };
-    await store.set(servingKey(day, user, n), JSON.stringify(record));
-    await store.expire(servingKey(day, user, n), TTL_SECONDS);
+    // If anything fails after the slot was taken, give the slot back so a server error never costs a serving.
+    try {
+        const { guests } = puzzleFor(day);
+        const sim = runDinner(guests, seating, snapshotRules(seating, guests), seedFor(day));
+        const results = buildResults(seating, sim, n, guests);
+        const record: StoredServing = {
+            serving: n,
+            total: results.score.total,
+            caption: results.caption,
+            seating,
+            secrets: results.secrets,
+        };
+        await store.set(servingKey(day, user, n), JSON.stringify(record));
+        await store.expire(servingKey(day, user, n), TTL_SECONDS);
 
-    const stats = nextStats(await loadStats(store, user), day, results.score.total);
-    await store.set(statsKey(user), JSON.stringify(stats));
+        const stats = nextStats(await loadStats(store, user), day, results.score.total);
+        await store.set(statsKey(user), JSON.stringify(stats));
 
-    // the board keeps each player's best serving of the day
-    const prev = await store.zScore(boardKey(day), user);
-    if (prev === undefined || results.score.total > prev) {
-        await store.zAdd(boardKey(day), { member: user, score: results.score.total });
-        await store.expire(boardKey(day), TTL_SECONDS);
+        // the board keeps each player's best serving of the day
+        const prev = await store.zScore(boardKey(day), user);
+        if (prev === undefined || results.score.total > prev) {
+            await store.zAdd(boardKey(day), { member: user, score: results.score.total });
+            await store.expire(boardKey(day), TTL_SECONDS);
+        }
+
+        return { ok: true, results, stats, board: await loadBoard(store, day, user) };
+    } catch (error) {
+        await store.incrBy(slotKey(day, user), -1);
+        throw error;
     }
-
-    return { ok: true, results, stats, board: await loadBoard(store, day, user) };
 }

@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Seating } from '../../shared/placement';
 import { reactionsFor, type Reaction } from '../../shared/reactions';
+import type { Guest } from '../../shared/types';
 
 const SHOW_MS = 2200;     // how long a bubble stays up
 const COOLDOWN_MS = 2500; // same guest + same rule + same outcome is muted for this long
 
-export function useReactions() {
+export function useReactions(guests: readonly Guest[]) {
     const [active, setActive] = useState<Record<string, Reaction>>({});
     const timers = useRef(new Map<string, number>());
     const lastShown = useRef(new Map<string, number>());
 
     const react = useCallback((prev: Seating, next: Seating) => {
         const now = Date.now();
-        for (const r of reactionsFor(prev, next)) {
+        for (const r of reactionsFor(prev, next, guests)) {
             const key = `${r.guestId}:${r.ruleId}:${r.outcome}`;
             const last = lastShown.current.get(key);
             if (last !== undefined && now - last < COOLDOWN_MS) continue;
@@ -31,7 +32,7 @@ export function useReactions() {
                 }, SHOW_MS),
             );
         }
-    }, []);
+    }, [guests]);
 
     const clear = useCallback(() => {
         timers.current.forEach((t) => window.clearTimeout(t));

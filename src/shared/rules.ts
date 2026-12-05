@@ -3,7 +3,7 @@ import type { Seating } from './placement';
 import { seatOf } from './placement';
 import { neighbours, opposite } from './table';
 import { GUESTS } from './data/guests';
-import type { Expression } from './types';
+import type { Expression, Guest } from './types';
 
 // true = satisfied, false = broken, null = owner or target not seated yet.
 export function checkRule(s: Seating, rule: GuestRule): boolean | null {
@@ -51,13 +51,13 @@ export type Evaluation = {
     moodChanges: Record<string, number>; // guest id -> total change
 };
 
-const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id;
+const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id; // names are the same in every puzzle
 
-export function evaluate(s: Seating): Evaluation {
+export function evaluate(s: Seating, guests: readonly Guest[] = GUESTS): Evaluation {
     const results: RuleResult[] = [];
     const moodChanges: Record<string, number> = {};
 
-    for (const g of GUESTS) {
+    for (const g of guests) {
         for (const rule of g.rules) {
             const ok = checkRule(s, rule);
             if (ok === null) continue; // not seated yet, skip

@@ -1,4 +1,4 @@
-import { GUESTS } from '../../shared/data/guests';
+import { puzzleFor } from '../../shared/puzzles';
 import { Table } from './Table';
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
@@ -46,6 +46,7 @@ export function GameScreen() {
 function GameBoard({ init }: { init: InitResponse | null }) {
     const challengeId = init?.challengeId ?? dailyId();
     const username = init?.username ?? null;
+    const { guests: GUESTS, title } = useMemo(() => puzzleFor(challengeId), [challengeId]);
     const [stats, setStats] = useState<PlayerStats>(init?.stats ?? EMPTY_STATS);
     const [board, setBoard] = useState<Board>(init?.board ?? { top: [], me: null });
     const [busy, setBusy] = useState(false);
@@ -69,11 +70,11 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         saved.servings.map((x) => ({ serving: x.serving, total: x.total, caption: x.caption })));
     const fresh = useRef(false); // true only for a real serving, not a replay
     const seatingAtServe = useRef<Seating>(emptySeating());
-    const { active, react, clear: clearReactions } = useReactions();
+    const { active, react, clear: clearReactions } = useReactions(GUESTS);
     const [sim, setSim] = useState<SimState | null>(null);
     const { frame, playing, play } = useDinnerPlayback(sim, finishDinner);
-    const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim]);
-    const moods = computeMoods(seating);
+    const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim, GUESTS]);
+    const moods = computeMoods(seating, GUESTS);
     const status = seatingStatus(seating);
     const reactions = Object.values(active);
     const latest = reactions[reactions.length - 1];
@@ -118,7 +119,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     // Test values for now; 3.5 reactions and 3.7 hints will fill these in.
 
 
-    const rels = visibleRelationships(new Set(discovered));
+    const rels = visibleRelationships(new Set(discovered), GUESTS);
     const activeKey = hoverRel ?? selectedRel;
     const activeRelObj =
         rels.find((r) => relKey(r) === activeKey && seating.includes(r.a) && seating.includes(r.b)) ?? null;
@@ -172,7 +173,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     }
 
     function giveHint() {
-        const rule = nextHint(discovered, hintsUsed);
+        const rule = nextHint(discovered, hintsUsed, GUESTS);
         if (!rule) return;
         setDiscovered((d) => [...d, rule.id]);
         setHintsUsed((n) => n + 1);
@@ -183,7 +184,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     function finishDinner() {
         if (!sim) return;
         const fromServer = pending.current;
-        const r = fromServer?.results ?? buildResults(seatingAtServe.current, sim, attemptsUsed);
+        const r = fromServer?.results ?? buildResults(seatingAtServe.current, sim, attemptsUsed, GUESTS);
         if (fromServer) {
             setStats(fromServer.stats);
             setBoard(fromServer.board);
@@ -214,14 +215,14 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                 pending.current = { results: out.data.results, stats: out.data.stats, board: out.data.board };
                 seed = out.data.challengeId;
             } else {
-                setNotice('Could not reach the server. This dinner will not be saved.');
+                setNotice(`This dinner will not be saved (${out.reason}).`);
             }
         }
         fresh.current = true;
         seatingAtServe.current = seating;
         setResults(null);
         setAttemptsUsed((n) => n + 1);
-        setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor(seed)));
+        setSim(runDinner(GUESTS, seating, snapshotRules(seating, GUESTS), seedFor(seed)));
         play();
     }
 
@@ -244,7 +245,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             className="min-h-screen p-3 flex flex-col items-center gap-3"
         >
             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-                <Header challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
+                <Header title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
 
                 <Table
                     seats={seats}
@@ -262,7 +263,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                     flashKeys={flashKeys}
                 />
                 <RelationshipLegend />
-                <RelationshipNote rel={activeRelObj} />
+                <RelationshipNote rel={activeRelObj} guests={GUESTS} />
                 <FeedbackLine text={feedback} />
 
                 <Tray>
@@ -278,6 +279,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                 <GuestPanel
                     key={selectedGuest?.id ?? 'none'}
                     guest={selectedGuest}
+                    guests={GUESTS}
                     discovered={discovered}
                     secretRevealed={selectedGuest ? revealed.includes(selectedGuest.id) : false}
                     onClose={clearSelection}
@@ -308,7 +310,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                     onReset={reset}
                     onHint={giveHint}
                     hintsLeft={MAX_HINTS - hintsUsed}
-                    canHint={nextHint(discovered, hintsUsed) !== null}
+                    canHint={nextHint(discovered, hintsUsed, GUESTS) !== null}
                     onServe={() => void serve()}
                     attemptsLeft={3 - attemptsUsed}
                 />

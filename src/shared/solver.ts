@@ -1,6 +1,7 @@
 import { GUESTS } from './data/guests';
 import { evaluate } from './rules';
 import type { Seating } from './placement';
+import type { Guest } from './types';
 
 export type Solution = { seating: Seating; softMet: number; softTotal: number; perfect: boolean };
 
@@ -20,15 +21,15 @@ function permutations<T>(items: T[]): T[][] {
     );
 }
 
-export function solve(): SolveResult {
-    const ids = GUESTS.map((g) => g.id);
+export function solve(guests: readonly Guest[] = GUESTS): SolveResult {
+    const ids = guests.map((g) => g.id);
     const [first, ...rest] = ids;
     const valid: Solution[] = [];
 
     // First guest fixed at seat 0: removes the 6 rotations (120 checks, not 720).
     for (const p of permutations(rest)) {
         const seating: Seating = [first!, ...p];
-        const e = evaluate(seating);
+        const e = evaluate(seating, guests);
         if (!e.allHardMet) continue;
         const soft = e.results.filter((r) => !r.hard);
         const softMet = soft.filter((r) => r.satisfied).length;

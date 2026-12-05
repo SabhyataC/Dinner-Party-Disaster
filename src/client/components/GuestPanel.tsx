@@ -14,6 +14,7 @@ const REL_LABEL = { friend: 'friends', hostile: 'hostile', neutral: 'neutral', u
 
 export function GuestPanel({
     guest,
+    guests = GUESTS,
     mood,
     discovered = [],
     reaction,
@@ -21,6 +22,7 @@ export function GuestPanel({
     onClose
 }: {
     guest: Guest | null;
+    guests?: readonly Guest[];
     mood?: number | undefined;
     discovered?: string[]; // rule ids the player has found out
     reaction?: string | undefined; // latest reaction line (filled in 3.5)
@@ -30,7 +32,7 @@ export function GuestPanel({
 }) {
     const m = guest ? (mood ?? guest.startMood) : 0;
     const rels = guest
-        ? visibleRelationships(new Set(discovered)).filter(
+        ? visibleRelationships(new Set(discovered), guests).filter(
             (r) => r.a === guest.id || r.b === guest.id,
         )
         : [];
