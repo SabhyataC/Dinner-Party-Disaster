@@ -18,6 +18,10 @@ import { nextHint, MAX_HINTS } from '../../shared/hints';
 import { seatingStatus } from '../../shared/status';
 import { FeedbackLine } from './FeedbackLine';
 import { useMemo, useRef, useState } from 'react';
+import type { InitResponse } from '../../shared/api';
+import { StatsPanel } from './StatsPanel';
+import { saveHintsOnServer, serveOnServer, useGameServer } from '../hooks/useGameServer';
+import { EMPTY_PROGRESS, EMPTY_STATS, parseSeating, type Board, type PlayerStats } from '../../shared/progress';
 import { dailyId } from '../../shared/daily';
 import { ResultsPanel } from './ResultsPanel';
 import { buildResults, canServeAgain, type DinnerResults, type ServingRecord } from '../../shared/results';
@@ -29,18 +33,40 @@ import type { SimState } from '../../shared/simulation/types';
 import { useDinnerPlayback } from '../hooks/useDinnerPlayback';
 import type { Expression } from '../../shared/types';
 
+// Waits for the saved state so the board can start from it. If the server is not there
+// (outside Reddit, or a failed request) the game still plays, just without saving.
 export function GameScreen() {
-    const challengeId = dailyId();
-    const [seating, setSeating] = useState(emptySeating());
+    const server = useGameServer();
+    if (server.status === 'loading') {
+        return <div className="min-h-screen flex items-center justify-center" style={{ color: 'var(--ink)' }}>Setting the table…</div>;
+    }
+    return <GameBoard init={server.status === 'ready' ? server.init : null} />;
+}
+
+function GameBoard({ init }: { init: InitResponse | null }) {
+    const challengeId = init?.challengeId ?? dailyId();
+    const username = init?.username ?? null;
+    const [stats, setStats] = useState<PlayerStats>(init?.stats ?? EMPTY_STATS);
+    const [board, setBoard] = useState<Board>(init?.board ?? { top: [], me: null });
+    const [busy, setBusy] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
+    const pending = useRef<{ results: DinnerResults; stats: PlayerStats; board: Board } | null>(null);
+    const saved = init?.progress ?? EMPTY_PROGRESS;
+    const lastServing = saved.servings[saved.servings.length - 1];
+    const [seating, setSeating] = useState<Seating>(() => (lastServing ? parseSeating(lastServing.seating) : null) ?? emptySeating());
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
-    const [discovered, setDiscovered] = useState<string[]>([]);
-    const [hintsUsed, setHintsUsed] = useState(0);
-    const [hintLog, setHintLog] = useState<string[]>([]);
-    const [attemptsUsed, setAttemptsUsed] = useState(0);
-    const [revealed, setRevealed] = useState<string[]>([]);
+    const [discovered, setDiscovered] = useState<string[]>(saved.discovered);
+    const [hintsUsed, setHintsUsed] = useState(saved.hintsUsed);
+    const [hintLog, setHintLog] = useState<string[]>(() => {
+        const rules = GUESTS.flatMap((g) => g.rules);
+        return saved.discovered.flatMap((id) => rules.find((r) => r.id === id)?.hint ?? []);
+    });
+    const [attemptsUsed, setAttemptsUsed] = useState(saved.servings.length);
+    const [revealed, setRevealed] = useState<string[]>(() => [...new Set(saved.servings.flatMap((x) => x.secrets))]);
     const [results, setResults] = useState<DinnerResults | null>(null);
-    const [history, setHistory] = useState<ServingRecord[]>([]);
+    const [history, setHistory] = useState<ServingRecord[]>(() =>
+        saved.servings.map((x) => ({ serving: x.serving, total: x.total, caption: x.caption })));
     const fresh = useRef(false); // true only for a real serving, not a replay
     const seatingAtServe = useRef<Seating>(emptySeating());
     const { active, react, clear: clearReactions } = useReactions();
@@ -151,11 +177,18 @@ export function GameScreen() {
         setDiscovered((d) => [...d, rule.id]);
         setHintsUsed((n) => n + 1);
         setHintLog((l) => [...l, rule.hint]);
+        if (init) saveHintsOnServer([...discovered, rule.id], hintsUsed + 1);
     }
 
     function finishDinner() {
         if (!sim) return;
-        const r = buildResults(seatingAtServe.current, sim, attemptsUsed);
+        const fromServer = pending.current;
+        const r = fromServer?.results ?? buildResults(seatingAtServe.current, sim, attemptsUsed);
+        if (fromServer) {
+            setStats(fromServer.stats);
+            setBoard(fromServer.board);
+            pending.current = null;
+        }
         setResults(r);
         if (!fresh.current) return;
         fresh.current = false;
@@ -163,13 +196,32 @@ export function GameScreen() {
         setHistory((h) => [...h, { serving: r.score.serving, total: r.score.total, caption: r.caption }]);
     }
 
-    function serve() {
-        if (!status.canServe || !canServeAgain(attemptsUsed) || playing) return;
+    async function serve() {
+        if (!status.canServe || !canServeAgain(attemptsUsed) || playing || busy) return;
+        setNotice(null);
+        let seed = challengeId;
+        pending.current = null;
+        if (init && username) {
+            setBusy(true);
+            const out = await serveOnServer(seating);
+            setBusy(false);
+            if (out.kind === 'no_servings') {
+                setAttemptsUsed(3);
+                setNotice('No servings left today. Come back tomorrow for a new dinner.');
+                return;
+            }
+            if (out.kind === 'ok') {
+                pending.current = { results: out.data.results, stats: out.data.stats, board: out.data.board };
+                seed = out.data.challengeId;
+            } else {
+                setNotice('Could not reach the server. This dinner will not be saved.');
+            }
+        }
         fresh.current = true;
         seatingAtServe.current = seating;
         setResults(null);
         setAttemptsUsed((n) => n + 1);
-        setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor(challengeId)));
+        setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor(seed)));
         play();
     }
 
@@ -192,7 +244,7 @@ export function GameScreen() {
             className="min-h-screen p-3 flex flex-col items-center gap-3"
         >
             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-                <Header />
+                <Header challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
 
                 <Table
                     seats={seats}
@@ -249,13 +301,15 @@ export function GameScreen() {
                         onRetry={() => setResults(null)}
                     />
                 )}
+                {notice && <div role="status" className="text-sm text-center max-w-[360px]" style={{ color: 'var(--burgundy)' }}>{notice}</div>}
+                <StatsPanel stats={stats} board={board} username={username} />
                 <ActionPanel
-                    status={status}
+                    status={{ ...status, canServe: status.canServe && !busy }}
                     onReset={reset}
                     onHint={giveHint}
                     hintsLeft={MAX_HINTS - hintsUsed}
                     canHint={nextHint(discovered, hintsUsed) !== null}
-                    onServe={serve}
+                    onServe={() => void serve()}
                     attemptsLeft={3 - attemptsUsed}
                 />
             </DndContext>

@@ -3,7 +3,7 @@ import { useState } from 'react';
 export function Header({
     title = 'The Wedding From Hell',
     theme = 'Wedding',
-    challengeId = '#1',
+    challengeId = '',
     servingsLeft = 3,
 }: {
     title?: string;
@@ -26,7 +26,7 @@ export function Header({
                 style={{ color: 'var(--ink)' }}
             >
                 <span>
-                    {theme} · Challenge {challengeId}
+                    {theme} · {challengeId}
                 </span>
                 <span>Servings: {servingsLeft}/3</span>
                 <span className="flex gap-2">
