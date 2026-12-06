@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { solve } from '../../shared/solver';
 import { MAX_SERVINGS } from '../../shared/scoring';
-import { loadBoard, loadDay, loadStats, saveHints, serveDinner, type Store } from './game';
+import { loadBoard, loadDay, loadStats, saveHints, loadCommunity, serveDinner, shareServing, hasShared, type Store } from './game';
 
 // A tiny in-memory Redis, enough for these tests.
 function fakeStore(): Store {
@@ -96,5 +96,79 @@ describe('server game logic', () => {
         // the failed attempt did not use up a serving
         const outs = await Promise.all([1, 2, 3].map(() => serveDinner(s, DAY, 'amy', good)));
         expect(outs.every((o) => o.ok)).toBe(true);
+    });
+
+    describe('sharing', () => {
+        it('posts the comment built from the saved serving, once a day', async () => {
+            const s = fakeStore();
+            await serveDinner(s, DAY, 'amy', good);
+            const posted: string[] = [];
+            const post = async (t: string) => { posted.push(t); };
+            const first = await shareServing(s, DAY, 'amy', 1, post);
+            expect(first.ok).toBe(true);
+            expect(posted[0]).toContain('Dinner Party Disaster');
+            expect(posted[0]).toContain('The Reception Line');
+            expect(await hasShared(s, DAY, 'amy')).toBe(true);
+            expect(await shareServing(s, DAY, 'amy', 1, post)).toEqual({ ok: false, reason: 'already_shared' });
+            expect(posted).toHaveLength(1);
+        });
+
+        it('refuses a serving that was never saved', async () => {
+            const s = fakeStore();
+            const post = async () => { throw new Error('should not post'); };
+            expect(await shareServing(s, DAY, 'amy', 1, post)).toEqual({ ok: false, reason: 'no_serving' });
+            expect(await shareServing(s, DAY, 'amy', 'x', post)).toEqual({ ok: false, reason: 'no_serving' });
+            expect(await shareServing(s, DAY, 'amy', 9, post)).toEqual({ ok: false, reason: 'no_serving' });
+        });
+
+        it('lets the player try again when Reddit rejects the comment', async () => {
+            const s = fakeStore();
+            await serveDinner(s, DAY, 'amy', good);
+            await expect(shareServing(s, DAY, 'amy', 1, async () => { throw new Error('reddit down'); })).rejects.toThrow('reddit down');
+            expect(await hasShared(s, DAY, 'amy')).toBe(false);
+            expect((await shareServing(s, DAY, 'amy', 1, async () => undefined)).ok).toBe(true);
+        });
+
+        it('does not let one player share another player\'s dinner', async () => {
+            const s = fakeStore();
+            await serveDinner(s, DAY, 'amy', good);
+            expect(await shareServing(s, DAY, 'bob', 1, async () => undefined)).toEqual({ ok: false, reason: 'no_serving' });
+        });
+    });
+
+    describe('community stats', () => {
+        it('starts empty', async () => {
+            expect(await loadCommunity(fakeStore(), DAY)).toEqual({ players: 0, servings: 0, averageScore: 0, perfect: 0 });
+        });
+
+        it('counts each player once and every serving', async () => {
+            const s = fakeStore();
+            const a1 = await serveDinner(s, DAY, 'amy', good);
+            const a2 = await serveDinner(s, DAY, 'amy', good);
+            const b1 = await serveDinner(s, DAY, 'bob', good);
+            if (!a1.ok || !a2.ok || !b1.ok) throw new Error('serve failed');
+            const c = await loadCommunity(s, DAY);
+            expect(c.players).toBe(2);
+            expect(c.servings).toBe(3);
+            const expected = Math.round((a1.results.score.total + a2.results.score.total + b1.results.score.total) / 3);
+            expect(c.averageScore).toBe(expected);
+            expect(b1.community).toEqual(c);
+        });
+
+        it('counts perfect tables and keeps days apart', async () => {
+            const s = fakeStore();
+            const out = await serveDinner(s, DAY, 'amy', good);
+            if (!out.ok) throw new Error('serve failed');
+            expect((await loadCommunity(s, DAY)).perfect).toBe(out.results.perfect ? 1 : 0);
+            expect((await loadCommunity(s, '2026-12-06')).servings).toBe(0);
+        });
+
+        it('does not count a rejected table or a blocked fourth serving', async () => {
+            const s = fakeStore();
+            await serveDinner(s, DAY, 'amy', [null, null, null, null, null, null]);
+            expect((await loadCommunity(s, DAY)).servings).toBe(0);
+            for (let i = 0; i < 5; i++) await serveDinner(s, DAY, 'amy', good);
+            expect((await loadCommunity(s, DAY)).servings).toBe(3);
+        });
     });
 });

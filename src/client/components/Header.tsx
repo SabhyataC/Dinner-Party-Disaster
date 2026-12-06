@@ -1,20 +1,24 @@
-import { useState } from 'react';
-
 export function Header({
     title = 'The Wedding From Hell',
     theme = 'Wedding',
     challengeId = '',
     servingsLeft = 3,
     onHelp,
+    sfxOn = true,
+    musicOn = true,
+    onToggleSfx,
+    onToggleMusic,
 }: {
     title?: string;
     theme?: string;
     challengeId?: string;
     servingsLeft?: number;
     onHelp?: () => void;
+    sfxOn?: boolean;
+    musicOn?: boolean;
+    onToggleSfx?: () => void;
+    onToggleMusic?: () => void;
 }) {
-    const [soundOn, setSoundOn] = useState(true);
-
     return (
         <div className="w-full max-w-[360px] flex flex-col items-center gap-1">
             <h1
@@ -36,11 +40,21 @@ export function Header({
                         ❓
                     </button>
                     <button
-                        aria-label="Toggle sound"
+                        aria-label={sfxOn ? 'Turn sound effects off' : 'Turn sound effects on'}
+                        aria-pressed={sfxOn}
                         className="cursor-pointer"
-                        onClick={() => setSoundOn(!soundOn)}
+                        onClick={onToggleSfx}
                     >
-                        {soundOn ? '🔊' : '🔇'}
+                        {sfxOn ? '🔊' : '🔇'}
+                    </button>
+                    <button
+                        aria-label={musicOn ? 'Turn music off' : 'Turn music on'}
+                        aria-pressed={musicOn}
+                        className="cursor-pointer"
+                        style={{ opacity: musicOn ? 1 : 0.45 }}
+                        onClick={onToggleMusic}
+                    >
+                        🎵
                     </button>
                 </span>
             </div>

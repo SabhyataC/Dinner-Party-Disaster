@@ -17,7 +17,10 @@ import { HintPanel } from './HintPanel';
 import { nextHint, MAX_HINTS } from '../../shared/hints';
 import { seatingStatus } from '../../shared/status';
 import { FeedbackLine } from './FeedbackLine';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSound } from '../hooks/useSound';
+import { play as playCue, setAmbience } from '../audio';
+import { cueForEvent } from '../../shared/sound';
 import type { BubbleView } from './Table';
 import { animFor, momentFor } from '../../shared/animation';
 import { CAMERA_IDENTITY, cameraView } from '../../shared/camera';
@@ -29,9 +32,15 @@ import { TutorialCard } from './TutorialCard';
 import { FIRST_STEP, tutorialReduce, type TutorialEvent, type TutorialStep } from '../../shared/tutorial';
 import { markTutorialSeen, tutorialSeen } from '../tutorialStorage';
 import { saveHintsOnServer, serveOnServer, useGameServer } from '../hooks/useGameServer';
-import { EMPTY_PROGRESS, EMPTY_STATS, parseSeating, type Board, type PlayerStats } from '../../shared/progress';
+import { EMPTY_COMMUNITY, EMPTY_PROGRESS, EMPTY_STATS, parseSeating, type Board, type CommunityStats, type PlayerStats } from '../../shared/progress';
 import { dailyId } from '../../shared/daily';
 import { ResultsPanel } from './ResultsPanel';
+import { Intro } from './Intro';
+import { DailyComplete } from './DailyComplete';
+import { dayStatus } from '../../shared/entry';
+import { restoreServing } from '../../shared/restore';
+import { propFor } from '../../shared/props';
+import { MAX_SERVINGS } from '../../shared/scoring';
 import { buildResults, canServeAgain, type DinnerResults, type ServingRecord } from '../../shared/results';
 import { runDinner } from '../../shared/simulation/simulate';
 import { buildDialogue } from '../../shared/simulation/dialogue';
@@ -59,7 +68,8 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     const [board, setBoard] = useState<Board>(init?.board ?? { top: [], me: null });
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
-    const pending = useRef<{ results: DinnerResults; stats: PlayerStats; board: Board } | null>(null);
+    const [community, setCommunity] = useState<CommunityStats>(init?.community ?? EMPTY_COMMUNITY);
+    const pending = useRef<{ results: DinnerResults; stats: PlayerStats; board: Board; community: CommunityStats } | null>(null);
     const saved = init?.progress ?? EMPTY_PROGRESS;
     const lastServing = saved.servings[saved.servings.length - 1];
     const [seating, setSeating] = useState<Seating>(() => (lastServing ? parseSeating(lastServing.seating) : null) ?? emptySeating());
@@ -73,11 +83,16 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     });
     const [attemptsUsed, setAttemptsUsed] = useState(saved.servings.length);
     const [revealed, setRevealed] = useState<string[]>(() => [...new Set(saved.servings.flatMap((x) => x.secrets))]);
-    const [results, setResults] = useState<DinnerResults | null>(null);
+    // A player who comes back after finishing a serving sees that result again, and can replay or share it.
+    const [restored] = useState(() => (lastServing ? restoreServing(challengeId, lastServing) : null));
+    const [results, setResults] = useState<DinnerResults | null>(restored?.results ?? null);
+    const [intro, setIntro] = useState(saved.servings.length === 0);
+    const [shared, setShared] = useState(init?.shared ?? false);
+    const sound = useSound();
     const [history, setHistory] = useState<ServingRecord[]>(() =>
         saved.servings.map((x) => ({ serving: x.serving, total: x.total, caption: x.caption })));
     const fresh = useRef(false); // true only for a real serving, not a replay
-    const seatingAtServe = useRef<Seating>(emptySeating());
+    const seatingAtServe = useRef<Seating>(restored?.seating ?? emptySeating());
     const topRef = useRef<HTMLDivElement>(null);
     const [tut, setTut] = useState<TutorialStep | null>(() => (tutorialSeen() ? null : FIRST_STEP));
 
@@ -96,9 +111,9 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         if (seated === 6) catchUp.push('full');
         setTut(catchUp.reduce<TutorialStep | null>(tutorialReduce, FIRST_STEP));
     }
-    const [served, setServed] = useState<Seating>(emptySeating());
+    const [served, setServed] = useState<Seating>(restored?.seating ?? emptySeating());
     const { active, react, clear: clearReactions } = useReactions(GUESTS);
-    const [sim, setSim] = useState<SimState | null>(null);
+    const [sim, setSim] = useState<SimState | null>(restored?.sim ?? null);
     const { frame, playing, paused, play, restart, skip, togglePause } = useDinnerPlayback(sim, finishDinner);
     const [replaying, setReplaying] = useState(false);
     const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim, GUESTS]);
@@ -166,6 +181,32 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             ? momentFor(EVENT_TEMPLATES[activeEvent.templateId]?.type ?? null, frame.chain?.step ?? 0, climax)
             : null;
 
+    const propsView =
+        playing && frame
+            ? {
+                plates: seating.flatMap((id, i) => (id ? [i] : [])),
+                event: (() => {
+                    const kind = activeEvent ? propFor(activeEvent.templateId) : null;
+                    const first = activeEvent?.guestIds[0];
+                    const seat = first ? seating.indexOf(first) : -1;
+                    return kind && seat >= 0 ? { seat, kind } : null;
+                })(),
+            }
+            : undefined;
+
+    // Sound follows the dinner: room murmur while it plays, and one cue as each event starts
+    const eventCue = activeEvent
+        ? cueForEvent(EVENT_TEMPLATES[activeEvent.templateId]?.type ?? null, frame?.chain?.step ?? 0, climax)
+        : null;
+    const activeEventId = activeEvent?.id ?? null;
+    useEffect(() => {
+        if (activeEventId && eventCue) playCue(eventCue);
+    }, [activeEventId, eventCue]);
+    useEffect(() => {
+        setAmbience(playing);
+        return () => setAmbience(false);
+    }, [playing]);
+
     const feedback = dinnerText ?? baseFeedback;
     const [selectedRel, setSelectedRel] = useState<string | null>(null);
     const [hoverRel, setHoverRel] = useState<string | null>(null);
@@ -185,6 +226,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
 
     function applySeating(next: Seating) {
         react(seating, next);
+        playCue(next.filter((id) => id !== null).length < seating.filter((id) => id !== null).length ? 'unseat' : 'seat');
         setSeating(next);
         const seated = next.filter((id) => id !== null).length;
         if (seated > 0) tutorial('seat', ...(seated === 6 ? (['full'] as const) : []));
@@ -212,6 +254,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         } else {
             setSelectedId(id);
             setSelectedSeat(null);
+            playCue('select');
             tutorial('select');
         }
     }
@@ -238,6 +281,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         setDiscovered((d) => [...d, rule.id]);
         setHintsUsed((n) => n + 1);
         setHintLog((l) => [...l, rule.hint]);
+        playCue('hint');
         tutorial('hint');
         if (init) saveHintsOnServer([...discovered, rule.id], hintsUsed + 1);
     }
@@ -249,10 +293,12 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         if (fromServer) {
             setStats(fromServer.stats);
             setBoard(fromServer.board);
+            setCommunity(fromServer.community);
             pending.current = null;
         }
         setResults(r);
         setReplaying(false);
+        playCue(r.perfect ? 'perfect' : 'results');
         tutorial('finish');
         if (!fresh.current) return;
         fresh.current = false;
@@ -275,13 +321,14 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                 return;
             }
             if (out.kind === 'ok') {
-                pending.current = { results: out.data.results, stats: out.data.stats, board: out.data.board };
+                pending.current = { results: out.data.results, stats: out.data.stats, board: out.data.board, community: out.data.community };
                 seed = out.data.challengeId;
             } else {
                 setNotice(`This dinner will not be saved (${out.reason}).`);
             }
         }
         fresh.current = true;
+        playCue('serve');
         topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         seatingAtServe.current = seating;
         setServed(seating);
@@ -308,6 +355,9 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         setSelectedRel(null);
     }
 
+    const day = dayStatus(history);
+    if (intro) return <Intro title={title} challengeId={challengeId} guests={GUESTS} onStart={() => setIntro(false)} />;
+
     return (
         <div
             ref={topRef}
@@ -315,7 +365,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             className="min-h-screen p-3 flex flex-col items-center gap-3"
         >
             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-                <Header onHelp={restartTutorial} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
+                <Header onHelp={restartTutorial} sfxOn={sound.prefs.sfx} musicOn={sound.prefs.music} onToggleSfx={sound.toggleSfx} onToggleMusic={sound.toggleMusic} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
 
                 {tut && (
                     <TutorialCard
@@ -349,6 +399,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                     camera={camera}
                     moment={moment}
                     flashKeys={flashKeys}
+                    props={propsView}
                 />
                 <RelationshipLegend />
                 <RelationshipNote rel={activeRelObj} guests={GUESTS} />
@@ -396,6 +447,9 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                         seating={served}
                         guests={GUESTS}
                         puzzleTitle={title}
+                        canPost={!!init && !!username}
+                        alreadyShared={shared}
+                        onShared={() => setShared(true)}
                         onReplay={() => replay(1)}
                         onSlowReplay={() => replay(0.4)}
                         onFeatured={() => replay(1, 'featured')}
@@ -403,7 +457,10 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                     />
                 )}
                 {notice && <div role="status" className="text-sm text-center max-w-[360px]" style={{ color: 'var(--burgundy)' }}>{notice}</div>}
-                <StatsPanel stats={stats} board={board} username={username} />
+                {attemptsUsed >= MAX_SERVINGS && !playing && (
+                    <DailyComplete best={day.best} stats={stats} board={board} username={username} />
+                )}
+                <StatsPanel stats={stats} community={community} board={board} username={username} />
                 <ActionPanel
                     status={{ ...status, canServe: status.canServe && !busy }}
                     onReset={reset}

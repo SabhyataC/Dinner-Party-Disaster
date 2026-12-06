@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Seating } from '../../shared/placement';
 import { reactionsFor, type Reaction } from '../../shared/reactions';
 import type { Guest } from '../../shared/types';
+import { play } from '../audio';
+import { cueForReaction } from '../../shared/sound';
 
 const SHOW_MS = 2200;     // how long a bubble stays up
 const COOLDOWN_MS = 2500; // same guest + same rule + same outcome is muted for this long
@@ -18,6 +20,8 @@ export function useReactions(guests: readonly Guest[]) {
             const last = lastShown.current.get(key);
             if (last !== undefined && now - last < COOLDOWN_MS) continue;
             lastShown.current.set(key, now);
+            const cue = cueForReaction(r.expression);
+            if (cue) play(cue);
 
             setActive((a) => ({ ...a, [r.guestId]: r }));
             window.clearTimeout(timers.current.get(r.guestId));

@@ -8,6 +8,8 @@ import type { Reaction } from '../../shared/reactions';
 import { moodColor } from '../moodColor';
 import { moodBand, moodExpression } from '../../shared/mood';
 import type { Expression } from '../../shared/types';
+import { TableProp } from './TableProps';
+import type { PropKind } from '../../shared/props';
 import { CAMERA_IDENTITY, cameraTransform, type CameraView } from '../../shared/camera';
 
 // A speech bubble on a seat. Sim bubbles carry a stage (in, hold, out) and can be loud.
@@ -116,6 +118,7 @@ export function Table({
     camera = CAMERA_IDENTITY,
     moment,
     flashKeys,
+    props,
     activeRel,
     onRelHover,
     onRelSelect,
@@ -133,6 +136,7 @@ export function Table({
     camera?: CameraView | undefined;
     moment?: string | null | undefined;
     flashKeys?: string[] | undefined;
+    props?: { plates: number[]; event: { seat: number; kind: PropKind } | null } | undefined;
     activeRel?: string | null | undefined;
     onRelHover?: ((key: string | null) => void) | undefined;
     onRelSelect?: ((key: string) => void) | undefined;
@@ -146,6 +150,8 @@ export function Table({
             <div className="table-top">
                 <span className="table-center">🕯️</span>
             </div>
+            {props?.plates.map((seat) => <TableProp key={`plate-${seat}`} seat={seat} kind="plate" />)}
+            {props?.event && <TableProp key={`event-${props.event.seat}-${props.event.kind}`} seat={props.event.seat} kind={props.event.kind} big />}
             {relationships && (
                 <RelationshipWeb
                     seats={seats}

@@ -9,7 +9,7 @@ import { snapshotRules } from './simulation/snapshot';
 import { featuredChain } from './simulation/chain';
 import { EVENT_TEMPLATES } from './simulation/templates';
 import { seedFor } from './simulation/rng';
-import { buildResults, canServeAgain, shareText } from './results';
+import { buildResults, canServeAgain, shareText, shareInfo } from './results';
 
 const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id;
 
@@ -42,7 +42,7 @@ describe('day 5', () => {
         expect(r.perfect ? r.secrets.length : 0).toBe(r.perfect ? GUESTS.length : 0);
         const featured = new Set(r.featuredIds);
         if (!r.perfect) for (const id of r.secrets) expect(featured.has(id)).toBe(true);
-        expect(shareText(r, 'day-1')).toContain(String(r.score.total));
+        expect(shareText(shareInfo(r), 'T', 'day-1')).toContain(String(r.score.total));
         expect(r.servingsLeft).toBe(2);
     });
 

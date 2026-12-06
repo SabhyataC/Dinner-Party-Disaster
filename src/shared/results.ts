@@ -2,7 +2,7 @@ import { GUESTS } from './data/guests';
 import { captionFor, eventPhrase, type NameOf } from './captions';
 import type { Seating } from './placement';
 import { evaluate } from './rules';
-import { MAX_SERVINGS, SCORE_MAX, scoreDinner, type ScoreBreakdown } from './scoring';
+import { MAX_SERVINGS, scoreDinner, type ScoreBreakdown } from './scoring';
 import { featuredChain, type Escalation } from './simulation/chain';
 import type { SimEvent, SimState } from './simulation/types';
 import type { Guest } from './types';
@@ -74,13 +74,21 @@ export function buildResults(seating: Seating, sim: SimState, serving: number, g
     };
 }
 
-// Copyable fallback for sharing (clipboard or image export may be blocked in Reddit).
-export function shareText(r: DinnerResults, challengeId: string): string {
+// What a shared result needs. Both the live results and a stored serving can fill it.
+export type ShareInfo = { total: number; serving: number; caption: string; perfect?: boolean };
+
+export const shareInfo = (r: DinnerResults): ShareInfo => ({
+    total: r.score.total,
+    serving: r.score.serving,
+    caption: r.caption,
+    perfect: r.perfect,
+});
+
+// Used for the copy button and for the comment posted to the Reddit thread.
+export function shareText(info: ShareInfo, puzzleTitle: string, challengeId: string): string {
     return [
-        `🍽️ Dinner Party Disaster · ${challengeId}`,
-        `Score: ${r.score.total}/${SCORE_MAX} · Serving ${r.score.serving}/${MAX_SERVINGS}${r.perfect ? ' · Perfect table ✨' : ''}`,
-        r.caption,
-        `Funniest: ${r.funniest}.`,
+        `I scored ${info.total} in Dinner Party Disaster! Today's party: ${puzzleTitle}. ${info.caption} Can you do better?`,
+        `Serving ${info.serving}/${MAX_SERVINGS}${info.perfect ? ' · Perfect table ✨' : ''} · ${challengeId}`,
     ].join('\n');
 }
 

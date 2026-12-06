@@ -1,5 +1,5 @@
 import { puzzleFor } from '../../shared/puzzles';
-import { buildResults, type DinnerResults } from '../../shared/results';
+import { buildResults, shareText, type DinnerResults } from '../../shared/results';
 import { MAX_SERVINGS } from '../../shared/scoring';
 import { runDinner } from '../../shared/simulation/simulate';
 import { seedFor } from '../../shared/simulation/rng';
@@ -10,7 +10,9 @@ import {
     parseSeating,
     parseServing,
     parseStats,
+    EMPTY_COMMUNITY,
     type Board,
+    type CommunityStats,
     type BoardEntry,
     type DayProgress,
     type PlayerStats,
@@ -44,6 +46,7 @@ const servingKey = (day: string, user: string, n: number) => `${base(day, user)}
 const hintsKey = (day: string, user: string) => `${base(day, user)}:hints`;
 const statsKey = (user: string) => `dpd:stats:${user}`;
 const boardKey = (day: string) => `dpd:board:${day}`;
+const communityKey = (day: string, field: string) => `dpd:community:${day}:${field}`;
 
 export async function loadDay(store: Store, day: string, user: string): Promise<DayProgress> {
     const raws = await Promise.all(
@@ -85,8 +88,28 @@ export async function loadBoard(store: Store, day: string, user: string | null):
     return { top, me: { rank: total - asc, username: user, score } };
 }
 
+export async function loadCommunity(store: Store, day: string): Promise<CommunityStats> {
+    const [players, servings, sum, perfect] = await Promise.all(
+        ['players', 'servings', 'scoreSum', 'perfect'].map(async (f) => Number((await store.get(communityKey(day, f))) ?? 0) || 0),
+    );
+    if (!servings) return { ...EMPTY_COMMUNITY, players: players ?? 0 };
+    return { players: players ?? 0, servings, averageScore: Math.round((sum ?? 0) / servings), perfect: perfect ?? 0 };
+}
+
+// Counts one serving. A player counts once a day, on their first serving.
+async function recordCommunity(store: Store, day: string, firstServing: boolean, total: number, perfect: boolean): Promise<void> {
+    const bump = async (field: string, by: number) => {
+        await store.incrBy(communityKey(day, field), by);
+        await store.expire(communityKey(day, field), TTL_SECONDS);
+    };
+    if (firstServing) await bump('players', 1);
+    await bump('servings', 1);
+    await bump('scoreSum', total);
+    if (perfect) await bump('perfect', 1);
+}
+
 export type ServeOutcome =
-    | { ok: true; results: DinnerResults; stats: PlayerStats; board: Board }
+    | { ok: true; results: DinnerResults; stats: PlayerStats; board: Board; community: CommunityStats }
     | { ok: false; reason: 'bad_seating' | 'no_servings' };
 
 // The server runs the dinner and scores it, so the client cannot send its own score.
@@ -124,9 +147,49 @@ export async function serveDinner(store: Store, day: string, user: string, rawSe
             await store.expire(boardKey(day), TTL_SECONDS);
         }
 
-        return { ok: true, results, stats, board: await loadBoard(store, day, user) };
+        await recordCommunity(store, day, n === 1, results.score.total, results.perfect);
+        return { ok: true, results, stats, board: await loadBoard(store, day, user), community: await loadCommunity(store, day) };
     } catch (error) {
         await store.incrBy(slotKey(day, user), -1);
         throw error;
     }
+}
+
+
+export type ShareOutcome =
+    | { ok: true; text: string }
+    | { ok: false; reason: 'no_serving' | 'already_shared' };
+
+const shareKey = (day: string, user: string) => `${base(day, user)}:shared`;
+
+// Builds the comment from the saved serving (never from client text), once per player per day.
+// `post` sends it to Reddit. If posting fails the guard is released so the player can try again.
+export async function shareServing(
+    store: Store,
+    day: string,
+    user: string,
+    serving: unknown,
+    post: (text: string) => Promise<void>,
+): Promise<ShareOutcome> {
+    const n = typeof serving === 'number' ? serving : NaN;
+    const raw = Number.isInteger(n) && n >= 1 && n <= MAX_SERVINGS ? await store.get(servingKey(day, user, n)) : undefined;
+    const stored = parseServing(raw);
+    if (!stored) return { ok: false, reason: 'no_serving' };
+
+    const taken = await store.incrBy(shareKey(day, user), 1);
+    await store.expire(shareKey(day, user), TTL_SECONDS);
+    if (taken > 1) return { ok: false, reason: 'already_shared' };
+
+    try {
+        const text = shareText({ total: stored.total, serving: stored.serving, caption: stored.caption }, puzzleFor(day).title, day);
+        await post(text);
+        return { ok: true, text };
+    } catch (error) {
+        await store.incrBy(shareKey(day, user), -1);
+        throw error;
+    }
+}
+
+export async function hasShared(store: Store, day: string, user: string): Promise<boolean> {
+    return Number((await store.get(shareKey(day, user))) ?? 0) > 0;
 }

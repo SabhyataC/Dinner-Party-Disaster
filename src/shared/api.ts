@@ -1,5 +1,5 @@
 import type { DinnerResults } from './results';
-import type { Board, DayProgress, PlayerStats } from './progress';
+import type { Board, CommunityStats, DayProgress, PlayerStats } from './progress';
 
 export type InitResponse = {
   type: 'init';
@@ -9,6 +9,8 @@ export type InitResponse = {
   progress: DayProgress;
   stats: PlayerStats;
   board: Board;
+  community: CommunityStats;
+  shared: boolean;             // today's result was already posted as a comment
 };
 
 export type ServeResponse = {
@@ -17,6 +19,7 @@ export type ServeResponse = {
   results: DinnerResults;
   stats: PlayerStats;
   board: Board;
+  community: CommunityStats;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -42,4 +45,10 @@ export function isServeResponse(v: unknown): v is ServeResponse {
     isObject(v.stats) &&
     isObject(v.board)
   );
+}
+
+export type ShareResponse = { type: 'share'; text: string };
+
+export function isShareResponse(v: unknown): v is ShareResponse {
+  return isObject(v) && v.type === 'share' && typeof v.text === 'string';
 }

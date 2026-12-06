@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { GUESTS } from '../../shared/data/guests';
 import { SCORE_MAX } from '../../shared/scoring';
-import { shareText, type DinnerResults, type ServingRecord } from '../../shared/results';
+import { shareInfo, shareText, type DinnerResults, type ServingRecord } from '../../shared/results';
 import type { Seating } from '../../shared/placement';
 import type { Guest } from '../../shared/types';
 import { ShareCard } from './ShareCard';
+import { shareOnServer } from '../hooks/useGameServer';
 
 type Props = {
     results: DinnerResults;
@@ -18,6 +19,9 @@ type Props = {
     seating: Seating;           // the table that was served
     guests: readonly Guest[];
     puzzleTitle: string;
+    canPost: boolean;           // logged in, on Reddit
+    alreadyShared: boolean;
+    onShared: () => void;
 };
 
 const Row = ({ label, value }: { label: string; value: string }) => (
@@ -27,11 +31,26 @@ const Row = ({ label, value }: { label: string; value: string }) => (
     </div>
 );
 
-export function ResultsPanel({ results: r, history, challengeId, onReplay, onSlowReplay, onFeatured, onRetry, revealed, seating, guests, puzzleTitle }: Props) {
+export function ResultsPanel({ results: r, history, challengeId, onReplay, onSlowReplay, onFeatured, onRetry, revealed, seating, guests, puzzleTitle, canPost, alreadyShared, onShared }: Props) {
     const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
-    const text = shareText(r, challengeId);
+    const [post, setPost] = useState<'idle' | 'posting' | 'posted' | 'failed'>(alreadyShared ? 'posted' : 'idle');
+    const [postError, setPostError] = useState('');
+    const text = shareText(shareInfo(r), puzzleTitle, challengeId);
     const s = r.score;
     const prior = history.filter((h) => h.serving !== s.serving);
+
+    async function postToComments() {
+        if (post === 'posting' || post === 'posted') return;
+        setPost('posting');
+        const out = await shareOnServer(s.serving);
+        if (out.kind === 'failed') {
+            setPostError(out.reason);
+            setPost('failed');
+            return;
+        }
+        setPost('posted');
+        onShared();
+    }
 
     async function copy() {
         try {
@@ -113,6 +132,17 @@ export function ResultsPanel({ results: r, history, challengeId, onReplay, onSlo
             />
 
             <textarea readOnly className="text-xs w-full" rows={4} value={text} onFocus={(e) => e.currentTarget.select()} />
+            {canPost && (
+                <button className="dpd-btn" disabled={post === 'posting' || post === 'posted'} onClick={() => void postToComments()}>
+                    {post === 'posting' ? 'Posting…' : post === 'posted' ? 'Shared in comments ✓' : 'Post to comments'}
+                </button>
+            )}
+            {post === 'posted' && <div role="status" className="text-xs text-center">Your result is in the comments. Check the thread.</div>}
+            {post === 'failed' && (
+                <div role="alert" className="text-xs text-center">
+                    Could not post the comment ({postError}). You can copy the text below and paste it yourself.
+                </div>
+            )}
             <button className="dpd-btn" onClick={() => void copy()}>Copy result</button>
             {copied === 'yes' && <div className="text-xs text-center">Copied.</div>}
             {copied === 'no' && <div className="text-xs text-center">Copy is blocked here. Select the text above and copy it yourself.</div>}

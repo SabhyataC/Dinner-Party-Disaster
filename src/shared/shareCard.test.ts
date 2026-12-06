@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GUESTS } from './data/guests';
-import { buildResults, shareText } from './results';
+import { buildResults, shareText, shareInfo } from './results';
 import { solve } from './solver';
 import { runDinner } from './simulation/simulate';
 import { snapshotRules } from './simulation/snapshot';
@@ -66,7 +66,7 @@ describe('share card (5.12)', () => {
     });
 
     it('has copyable text as the fallback', () => {
-        const text = shareText(results, '2026-12-05');
+        const text = shareText(shareInfo(results), 'The Reception Line', '2026-12-05');
         expect(text).toContain(String(results.score.total));
         expect(text).toContain(results.caption);
     });

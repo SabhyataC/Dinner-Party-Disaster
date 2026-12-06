@@ -27,6 +27,15 @@ export type PlayerStats = {
     lastPlayed: string | null;
 };
 
+// Totals for everyone playing today's dinner
+export type CommunityStats = {
+    players: number;
+    servings: number;
+    averageScore: number;   // average over all servings, rounded
+    perfect: number;        // perfect tables served
+};
+export const EMPTY_COMMUNITY: CommunityStats = { players: 0, servings: 0, averageScore: 0, perfect: 0 };
+
 export type BoardEntry = { rank: number; username: string; score: number };
 export type Board = { top: BoardEntry[]; me: BoardEntry | null };
 

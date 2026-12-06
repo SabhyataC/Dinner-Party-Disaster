@@ -3,7 +3,7 @@
   "name": "dpd-dinnerparty",
   "permissions": {
     "redis": true,
-    "reddit": true
+   "reddit": { "enable": true, "scope": "user", "asUser": ["SUBMIT_COMMENT"] }
   },
   "post": {
     "dir": "dist/client",
