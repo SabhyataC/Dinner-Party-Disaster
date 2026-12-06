@@ -10,6 +10,7 @@ export const HOLD_MS = 1200; // a guest keeps their reaction this long, then ret
 
 export type Playback = {
   state: SimState;
+  durationMs: number;
   items: PlayItem[];
   chainOf: Record<string, { rootId: string; ids: string[] }>;
 };
@@ -19,7 +20,7 @@ export function makePlayback(state: SimState): Playback {
   for (const c of buildChains(state)) {
     for (const id of c.eventIds) chainOf[id] = { rootId: c.rootId, ids: c.eventIds };
   }
-  return { state, items: buildSchedule(state), chainOf };
+  return { state, durationMs: DINNER_MS, items: buildSchedule(state), chainOf };
 }
 
 export type Frame = {

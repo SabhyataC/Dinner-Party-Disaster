@@ -8,6 +8,10 @@ import type { Reaction } from '../../shared/reactions';
 import { moodColor } from '../moodColor';
 import { moodBand, moodExpression } from '../../shared/mood';
 import type { Expression } from '../../shared/types';
+import { CAMERA_IDENTITY, cameraTransform, type CameraView } from '../../shared/camera';
+
+// A speech bubble on a seat. Sim bubbles carry a stage (in, hold, out) and can be loud.
+export type BubbleView = { text: string; stage?: 'in' | 'hold' | 'out'; loud?: boolean };
 
 function Seat({
     index,
@@ -18,6 +22,7 @@ function Seat({
     simFace,
     lit,
     bubble,
+    anim,
     onClick,
 
 }: {
@@ -28,7 +33,8 @@ function Seat({
     reaction: Reaction | undefined;
     simFace: Expression | null | undefined;
     lit: boolean;
-    bubble: string | null | undefined;
+    bubble: BubbleView | null | undefined;
+    anim: string | undefined;
     onClick: () => void;
 }) {
     const { setNodeRef: dropRef, isOver } = useDroppable({ id: `seat-${index}` });
@@ -37,6 +43,7 @@ function Seat({
         disabled: !guest,
     });
     const { x, y } = seatPosition(index);
+    const side = x > 0.5 ? ' pos-right' : x < -0.5 ? ' pos-left' : '';
     const cls = `seat ${guest ? 'occupied' : 'empty'}${selected ? ' selected' : ''}${isDragging ? ' dragging' : ''}`;
 
     return (
@@ -65,7 +72,7 @@ function Seat({
                 {guest ? (
                     <>
                         <span key={guest.id} className="seat-face">
-                            <span className={`seat-react${reaction ? ` react-${reaction.expression}` : ''}`}>
+                            <span className={`seat-react${reaction ? ` react-${reaction.expression}` : ''}${anim && anim !== 'idle' ? ` anim-${anim}` : ''}`}>
                                 <Face
                                     expression={simFace ?? reaction?.expression ?? moodExpression(mood, guest.defaultExpression)}
                                     skin={guest.skin}
@@ -86,8 +93,10 @@ function Seat({
                 )}
             </button>
             {(bubble || reaction) && (
-                <div className="seat-bubble-pos" aria-live="polite">
-                    <div className="bubble">{bubble ?? reaction?.line}</div>
+                <div className={`seat-bubble-pos${side}`} aria-live="polite">
+                    <div className={`bubble${bubble?.stage ? ` bubble-${bubble.stage}` : ''}${bubble?.loud ? ' bubble-loud' : ''}`}>
+                        {bubble?.text ?? reaction?.line}
+                    </div>
                 </div>
             )}
         </div>
@@ -103,6 +112,9 @@ export function Table({
     simFaces,
     lit,
     bubbles,
+    anims,
+    camera = CAMERA_IDENTITY,
+    moment,
     flashKeys,
     activeRel,
     onRelHover,
@@ -116,7 +128,10 @@ export function Table({
     reactions?: Record<string, Reaction> | undefined;
     simFaces?: Record<string, Expression | null> | undefined;
     lit?: string[] | undefined;
-    bubbles?: Record<string, string> | undefined;
+    bubbles?: Record<string, BubbleView> | undefined;
+    anims?: Record<string, string> | undefined;
+    camera?: CameraView | undefined;
+    moment?: string | null | undefined;
     flashKeys?: string[] | undefined;
     activeRel?: string | null | undefined;
     onRelHover?: ((key: string | null) => void) | undefined;
@@ -124,7 +139,10 @@ export function Table({
     onSeatClick?: (i: number) => void;
 }) {
     return (
-        <div className="table-wrap">
+        <div
+            className={`table-wrap${moment ? ` moment-${moment}` : ''}`}
+            style={{ transform: cameraTransform(camera) }}
+        >
             <div className="table-top">
                 <span className="table-center">🕯️</span>
             </div>
@@ -152,6 +170,7 @@ export function Table({
                         simFace={guest ? simFaces?.[guest.id] : undefined}
                         lit={!!guest && !!lit?.includes(guest.id)}
                         bubble={guest ? bubbles?.[guest.id] : undefined}
+                        anim={guest ? anims?.[guest.id] : undefined}
                         onClick={() => onSeatClick?.(i)}
                     />
                 );

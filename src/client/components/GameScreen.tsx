@@ -18,6 +18,11 @@ import { nextHint, MAX_HINTS } from '../../shared/hints';
 import { seatingStatus } from '../../shared/status';
 import { FeedbackLine } from './FeedbackLine';
 import { useMemo, useRef, useState } from 'react';
+import type { BubbleView } from './Table';
+import { animFor, momentFor } from '../../shared/animation';
+import { CAMERA_IDENTITY, cameraView } from '../../shared/camera';
+import { EVENT_TEMPLATES } from '../../shared/simulation/templates';
+import type { PlaybackMode } from '../../shared/replay';
 import type { InitResponse } from '../../shared/api';
 import { StatsPanel } from './StatsPanel';
 import { saveHintsOnServer, serveOnServer, useGameServer } from '../hooks/useGameServer';
@@ -70,9 +75,12 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         saved.servings.map((x) => ({ serving: x.serving, total: x.total, caption: x.caption })));
     const fresh = useRef(false); // true only for a real serving, not a replay
     const seatingAtServe = useRef<Seating>(emptySeating());
+    const topRef = useRef<HTMLDivElement>(null);
+    const [served, setServed] = useState<Seating>(emptySeating());
     const { active, react, clear: clearReactions } = useReactions(GUESTS);
     const [sim, setSim] = useState<SimState | null>(null);
-    const { frame, playing, play } = useDinnerPlayback(sim, finishDinner);
+    const { frame, playing, paused, play, restart, skip, togglePause } = useDinnerPlayback(sim, finishDinner);
+    const [replaying, setReplaying] = useState(false);
     const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim, GUESTS]);
     const moods = computeMoods(seating, GUESTS);
     const status = seatingStatus(seating);
@@ -106,8 +114,37 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             : undefined;
     const lit = playing && frame ? frame.highlight : undefined;
 
-    const bubbles: Record<string, string> | undefined =
-        playing && frame?.bubble && line ? { [frame.bubble.guestId]: line } : undefined;
+    const activeEvent = playing && frame?.activeEventId && sim ? sim.events[frame.activeEventId] : undefined;
+    const severity = activeEvent?.severity ?? 0;
+    const climax = playing && frame?.windowKey === 'climax';
+
+    const bubbles: Record<string, BubbleView> | undefined =
+        playing && frame?.bubble && line
+            ? { [frame.bubble.guestId]: { text: line, stage: frame.bubble.stage, loud: severity >= 4 } }
+            : undefined;
+
+    // One animation per guest, picked by layer so they never fight (see shared/animation.ts)
+    const anims: Record<string, string> | undefined =
+        playing && frame
+            ? Object.fromEntries(
+                GUESTS.map((g) => [
+                    g.id,
+                    animFor({
+                        state: frame.guests[g.id] ?? 'idle',
+                        inEvent: frame.highlight.includes(g.id),
+                        severity,
+                        climax,
+                        guestId: g.id,
+                    }).key,
+                ]),
+            )
+            : undefined;
+
+    const camera = playing && frame ? cameraView(frame.camera.seats, frame.camera.zoom) : CAMERA_IDENTITY;
+    const moment =
+        playing && frame && activeEvent
+            ? momentFor(EVENT_TEMPLATES[activeEvent.templateId]?.type ?? null, frame.chain?.step ?? 0, climax)
+            : null;
 
     const feedback = dinnerText ?? baseFeedback;
     const [selectedRel, setSelectedRel] = useState<string | null>(null);
@@ -191,6 +228,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             pending.current = null;
         }
         setResults(r);
+        setReplaying(false);
         if (!fresh.current) return;
         fresh.current = false;
         setRevealed((cur) => [...new Set([...cur, ...r.secrets])]);
@@ -219,16 +257,21 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             }
         }
         fresh.current = true;
+        topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         seatingAtServe.current = seating;
+        setServed(seating);
         setResults(null);
         setAttemptsUsed((n) => n + 1);
         setSim(runDinner(GUESTS, seating, snapshotRules(seating, GUESTS), seedFor(seed)));
         play();
     }
 
-    function replay(speed: number) {
+    function replay(speed: number, mode: PlaybackMode = 'dinner') {
         if (playing || !sim) return;
-        play(speed);
+        fresh.current = false;
+        topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setReplaying(true);
+        play(speed, mode);
     }
 
     function reset() {
@@ -241,6 +284,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
 
     return (
         <div
+            ref={topRef}
             style={{ background: 'var(--bg)' }}
             className="min-h-screen p-3 flex flex-col items-center gap-3"
         >
@@ -260,11 +304,21 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                     simFaces={simFaces}
                     lit={lit}
                     bubbles={bubbles}
+                    anims={anims}
+                    camera={camera}
+                    moment={moment}
                     flashKeys={flashKeys}
                 />
                 <RelationshipLegend />
                 <RelationshipNote rel={activeRelObj} guests={GUESTS} />
                 <FeedbackLine text={feedback} />
+                {playing && replaying && (
+                    <div className="flex gap-2" role="group" aria-label="Replay controls">
+                        <button className="dpd-btn" onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
+                        <button className="dpd-btn" onClick={restart}>Restart</button>
+                        <button className="dpd-btn" onClick={skip}>Exit replay</button>
+                    </div>
+                )}
 
                 <Tray>
                     {unseated.map((g) => (
@@ -298,8 +352,12 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                         history={history}
                         challengeId={challengeId}
                         revealed={revealed}
+                        seating={served}
+                        guests={GUESTS}
+                        puzzleTitle={title}
                         onReplay={() => replay(1)}
                         onSlowReplay={() => replay(0.4)}
+                        onFeatured={() => replay(1, 'featured')}
                         onRetry={() => setResults(null)}
                     />
                 )}

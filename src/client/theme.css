@@ -208,7 +208,7 @@ body {
     width: 100%;
     max-width: 300px;
     aspect-ratio: 1;
-    margin: var(--space-4) auto;
+    margin: var(--space-5) auto var(--space-5); /* room for the camera zoom */
 }
 
 .table-top {
@@ -770,4 +770,75 @@ body {
 
 .seat-slot.speaking {
     z-index: 30;
+}
+/* ---------- Day 5: cinematic polish ---------- */
+
+/* Camera: the table zooms and pans smoothly. It resets when the dinner ends. */
+.table-wrap {
+    transition: transform 700ms ease-in-out;
+    will-change: transform;
+}
+
+/* Table moments: a soft flash on the table for laughter, food, conflict, chains and the climax */
+.moment-laugh .table-top { box-shadow: 0 0 22px 6px rgba(231, 184, 107, 0.55); }
+.moment-food .table-top { box-shadow: 0 0 22px 6px rgba(95, 143, 78, 0.5); }
+.moment-conflict .table-top { box-shadow: 0 0 22px 6px rgba(181, 72, 58, 0.55); }
+.moment-chain .table-top { animation: chain-pulse 700ms ease-in-out infinite; }
+.moment-climax .table-top { animation: chain-pulse 400ms ease-in-out infinite; box-shadow: 0 0 30px 10px rgba(181, 72, 58, 0.7); }
+.table-top { transition: box-shadow var(--t-med); }
+
+@keyframes chain-pulse {
+    50% { filter: brightness(1.35); }
+}
+
+/* Reaction library */
+.anim-laugh { animation: animLaugh 700ms ease-in-out infinite; }
+.anim-rage { animation: reactShake 300ms ease-in-out infinite; }
+.anim-puzzled { animation: reactTilt 900ms ease-in-out infinite; }
+.anim-gasp { animation: reactHop 500ms var(--ease-pop); }
+.anim-blush { animation: animBlush 900ms ease-in-out infinite; }
+.anim-talk { animation: animTalk 500ms ease-in-out infinite; }
+.anim-move { animation: reactHop 300ms var(--ease-pop); }
+
+/* Signature moves, one per guest */
+.anim-swoon { animation: animSwoon 1100ms ease-in-out; }
+.anim-smirk { animation: animSmirk 900ms ease-in-out; }
+.anim-tremble { animation: reactShake 160ms linear infinite; }
+.anim-glitch { animation: animGlitch 600ms steps(2, end) infinite; }
+.anim-chomp { animation: animChomp 400ms ease-in-out infinite; }
+.anim-whisper { animation: animWhisper 900ms ease-in-out; }
+.anim-uproar { animation: animUproar 450ms ease-in-out infinite; }
+
+@keyframes animLaugh { 50% { transform: translateY(-6px) rotate(-4deg); } }
+@keyframes animBlush { 50% { transform: scale(0.92) rotate(4deg); } }
+@keyframes animTalk { 50% { transform: translateY(-3px); } }
+@keyframes animSwoon { 40% { transform: rotate(-14deg) translateY(4px); } 70% { transform: rotate(12deg) translateY(6px); } }
+@keyframes animSmirk { 50% { transform: translateX(6px) rotate(6deg); } }
+@keyframes animGlitch { 50% { transform: translateX(3px) skewX(8deg); filter: hue-rotate(60deg); } }
+@keyframes animChomp { 50% { transform: scale(1.06, 0.94); } }
+@keyframes animWhisper { 40% { transform: translateX(-8px) rotate(-8deg); } 80% { transform: translateX(-8px) rotate(-8deg); } }
+@keyframes animUproar { 25% { transform: translateY(-8px) rotate(-6deg) scale(1.08); } 75% { transform: translateY(-4px) rotate(6deg) scale(1.08); } }
+
+/* Speech bubbles: enter, hold, exit. Loud ones are bigger and shake. */
+.bubble-in { animation: bubble-pop var(--t-med) var(--ease-pop); }
+.bubble-hold { animation: none; }
+.bubble-out { animation: bubbleOut var(--t-med) ease-in forwards; }
+.seat-bubble-pos .bubble-loud { font-size: 0.8rem; font-weight: 700; border-width: 3px; }
+.bubble-loud.bubble-hold { animation: reactShake 500ms ease-in-out 2; }
+@keyframes bubbleOut { to { opacity: 0; transform: scale(0.8) translateY(-6px); } }
+
+/* Bubbles on the left and right edge lean inward so they stay on screen */
+.seat-bubble-pos.pos-right { left: auto; right: -8px; transform: none; }
+.seat-bubble-pos.pos-left { left: -8px; transform: none; }
+.seat-bubble-pos.pos-right .bubble::after { left: auto; right: 22px; margin-left: 0; }
+.seat-bubble-pos.pos-left .bubble::after { left: 22px; margin-left: 0; }
+
+/* The guest who is speaking stands out */
+.seat-slot.speaking .seat-name { font-weight: 800; text-decoration: underline; }
+.seat-slot.speaking { z-index: 15; }
+
+@media (prefers-reduced-motion: reduce) {
+    .table-wrap { transition: none; }
+    [class*='anim-'], .moment-chain .table-top, .moment-climax .table-top,
+    .bubble-in, .bubble-out, .bubble-loud.bubble-hold { animation: none; }
 }

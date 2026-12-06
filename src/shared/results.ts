@@ -66,7 +66,7 @@ export function buildResults(seating: Seating, sim: SimState, serving: number, g
         guestMoods: GUESTS.map((g) => ({ id: g.id, name: g.name, mood: Math.round(sim.moods[g.id] ?? g.startMood) })),
         rules: evaluate(seating, guests).results.map((r) => ({
             id: r.ruleId,
-            description: r.explanation,
+            description: `${nameOf(r.owner)}: ${guests.flatMap((g) => g.rules).find((x) => x.id === r.ruleId)?.description ?? r.explanation}`,
             satisfied: r.satisfied,
             hard: r.hard,
         })),

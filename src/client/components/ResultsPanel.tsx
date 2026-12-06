@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { GUESTS } from '../../shared/data/guests';
 import { SCORE_MAX } from '../../shared/scoring';
 import { shareText, type DinnerResults, type ServingRecord } from '../../shared/results';
+import type { Seating } from '../../shared/placement';
+import type { Guest } from '../../shared/types';
+import { ShareCard } from './ShareCard';
 
 type Props = {
     results: DinnerResults;
@@ -9,8 +12,12 @@ type Props = {
     challengeId: string;
     onReplay: () => void;
     onSlowReplay: () => void;
+    onFeatured: () => void;
     onRetry: () => void;
     revealed: string[];
+    seating: Seating;           // the table that was served
+    guests: readonly Guest[];
+    puzzleTitle: string;
 };
 
 const Row = ({ label, value }: { label: string; value: string }) => (
@@ -20,7 +27,7 @@ const Row = ({ label, value }: { label: string; value: string }) => (
     </div>
 );
 
-export function ResultsPanel({ results: r, history, challengeId, onReplay, onSlowReplay, onRetry, revealed }: Props) {
+export function ResultsPanel({ results: r, history, challengeId, onReplay, onSlowReplay, onFeatured, onRetry, revealed, seating, guests, puzzleTitle }: Props) {
     const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
     const text = shareText(r, challengeId);
     const s = r.score;
@@ -81,10 +88,29 @@ export function ResultsPanel({ results: r, history, challengeId, onReplay, onSlo
             <div className="flex gap-2 flex-wrap justify-center">
                 <button className="dpd-btn" onClick={onReplay}>Replay</button>
                 <button className="dpd-btn" onClick={onSlowReplay}>Slow-mo</button>
+                <button className="dpd-btn" onClick={onFeatured} disabled={r.chainLength === 0}>Featured disaster</button>
                 <button className="dpd-btn" disabled={r.servingsLeft === 0} onClick={onRetry}>
                     {r.servingsLeft === 0 ? 'No servings left' : `Reseat (${r.servingsLeft} left)`}
                 </button>
             </div>
+
+            <ShareCard
+                card={{
+                    puzzleTitle,
+                    challengeId,
+                    score: s.total,
+                    max: SCORE_MAX,
+                    serving: s.serving,
+                    perfect: r.perfect,
+                    caption: r.caption,
+                    chainLength: r.chainLength,
+                    seats: seating.map((id) => {
+                        const g = guests.find((x) => x.id === id);
+                        const m = r.guestMoods.find((x) => x.id === id);
+                        return g && m ? { name: g.name, skin: g.skin, mood: m.mood } : null;
+                    }),
+                }}
+            />
 
             <textarea readOnly className="text-xs w-full" rows={4} value={text} onFocus={(e) => e.currentTarget.select()} />
             <button className="dpd-btn" onClick={() => void copy()}>Copy result</button>
