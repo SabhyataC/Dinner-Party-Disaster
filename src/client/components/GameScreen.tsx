@@ -25,6 +25,9 @@ import { EVENT_TEMPLATES } from '../../shared/simulation/templates';
 import type { PlaybackMode } from '../../shared/replay';
 import type { InitResponse } from '../../shared/api';
 import { StatsPanel } from './StatsPanel';
+import { TutorialCard } from './TutorialCard';
+import { FIRST_STEP, tutorialReduce, type TutorialEvent, type TutorialStep } from '../../shared/tutorial';
+import { markTutorialSeen, tutorialSeen } from '../tutorialStorage';
 import { saveHintsOnServer, serveOnServer, useGameServer } from '../hooks/useGameServer';
 import { EMPTY_PROGRESS, EMPTY_STATS, parseSeating, type Board, type PlayerStats } from '../../shared/progress';
 import { dailyId } from '../../shared/daily';
@@ -76,6 +79,23 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     const fresh = useRef(false); // true only for a real serving, not a replay
     const seatingAtServe = useRef<Seating>(emptySeating());
     const topRef = useRef<HTMLDivElement>(null);
+    const [tut, setTut] = useState<TutorialStep | null>(() => (tutorialSeen() ? null : FIRST_STEP));
+
+    // Events are applied one after another, so several can happen in one tap (seat, then full table)
+    function tutorial(...events: TutorialEvent[]) {
+        const next = events.reduce<TutorialStep | null>(tutorialReduce, tut);
+        if (next === tut) return;
+        setTut(next);
+        if (next === null) markTutorialSeen();
+    }
+
+    function restartTutorial() {
+        const seated = seating.filter((id) => id !== null).length;
+        const catchUp: TutorialEvent[] = [];
+        if (seated > 0) catchUp.push('select', 'seat');
+        if (seated === 6) catchUp.push('full');
+        setTut(catchUp.reduce<TutorialStep | null>(tutorialReduce, FIRST_STEP));
+    }
     const [served, setServed] = useState<Seating>(emptySeating());
     const { active, react, clear: clearReactions } = useReactions(GUESTS);
     const [sim, setSim] = useState<SimState | null>(null);
@@ -166,6 +186,8 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     function applySeating(next: Seating) {
         react(seating, next);
         setSeating(next);
+        const seated = next.filter((id) => id !== null).length;
+        if (seated > 0) tutorial('seat', ...(seated === 6 ? (['full'] as const) : []));
     }
 
     function clearSelection() {
@@ -190,6 +212,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         } else {
             setSelectedId(id);
             setSelectedSeat(null);
+            tutorial('select');
         }
     }
 
@@ -215,6 +238,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         setDiscovered((d) => [...d, rule.id]);
         setHintsUsed((n) => n + 1);
         setHintLog((l) => [...l, rule.hint]);
+        tutorial('hint');
         if (init) saveHintsOnServer([...discovered, rule.id], hintsUsed + 1);
     }
 
@@ -229,6 +253,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         }
         setResults(r);
         setReplaying(false);
+        tutorial('finish');
         if (!fresh.current) return;
         fresh.current = false;
         setRevealed((cur) => [...new Set([...cur, ...r.secrets])]);
@@ -260,6 +285,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
         topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         seatingAtServe.current = seating;
         setServed(seating);
+        tutorial('serve');
         setResults(null);
         setAttemptsUsed((n) => n + 1);
         setSim(runDinner(GUESTS, seating, snapshotRules(seating, GUESTS), seedFor(seed)));
@@ -289,7 +315,19 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             className="min-h-screen p-3 flex flex-col items-center gap-3"
         >
             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-                <Header title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
+                <Header onHelp={restartTutorial} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
+
+                {tut && (
+                    <TutorialCard
+                        step={tut}
+                        onNext={() => tutorial('next')}
+                        onDone={() => tutorial('done')}
+                        onSkip={() => {
+                            setTut(null);
+                            markTutorialSeen();
+                        }}
+                    />
+                )}
 
                 <Table
                     seats={seats}
@@ -297,7 +335,10 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                     relationships={rels}
                     activeRel={activeRelObj ? activeKey : null}
                     onRelHover={setHoverRel}
-                    onRelSelect={(k) => setSelectedRel((p) => (p === k ? null : k))}
+                    onRelSelect={(k) => {
+                        setSelectedRel((p) => (p === k ? null : k));
+                        tutorial('web');
+                    }}
                     onSeatClick={onSeatClick}
                     moods={moods}
                     reactions={active}

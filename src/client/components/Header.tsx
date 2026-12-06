@@ -5,11 +5,13 @@ export function Header({
     theme = 'Wedding',
     challengeId = '',
     servingsLeft = 3,
+    onHelp,
 }: {
     title?: string;
     theme?: string;
     challengeId?: string;
     servingsLeft?: number;
+    onHelp?: () => void;
 }) {
     const [soundOn, setSoundOn] = useState(true);
 
@@ -30,7 +32,7 @@ export function Header({
                 </span>
                 <span>Servings: {servingsLeft}/3</span>
                 <span className="flex gap-2">
-                    <button aria-label="Help" className="cursor-pointer">
+                    <button aria-label="Help" className="cursor-pointer" onClick={onHelp}>
                         ❓
                     </button>
                     <button
