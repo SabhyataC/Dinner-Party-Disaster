@@ -12,6 +12,19 @@ A daily seating puzzle for Reddit, built on Devvit Web. Six guests, one table, o
 
 You get three servings a day. A new puzzle (a different rule set) comes every UTC day, with seven in rotation. Your streak, best dinner and the daily leaderboard are saved with Redis.
 
+## Reddit features
+
+- **Daily puzzle.** Everyone gets the same table each UTC day, with seven puzzles in rotation.
+- **Streaks and best score.** Saved per player with Redis.
+- **Daily leaderboard.** Shows each player's best serving of the day.
+- **Community stats.** Players, average score and perfect tables for the day.
+- **Share to comments.** Post your result as a comment on the game post.
+
+## Try it
+
+- Demo post: <paste your Reddit post link>
+- Test subreddit: <paste your subreddit link>
+
 ## How it is built
 
 - **Fair puzzles.** A solver checks that every daily puzzle has a solution and is not trivially easy. Tests fail if a puzzle is broken.
@@ -51,7 +64,7 @@ The splash screen and `/api/*` routes only work inside Reddit. Outside Reddit, t
 
 ## Reddit platform limits (Devvit Web)
 
-- Audio autoplay: sound only after a user tap, and needs a mute toggle. The sound button is not wired up yet.
+- Audio autoplay: sound only starts after a user tap. Sound effects and music each have a toggle in the header.
 - Clipboard: copying text or images may be blocked. The share card shows a fallback message and the result text can be selected by hand.
 - File downloads: not available, so the card cannot be saved as a file.
 - Redis is server only: the client always goes through `/api/*`.
