@@ -22,8 +22,8 @@ You get three servings a day. A new puzzle (a different rule set) comes every UT
 
 ## Try it
 
-- Demo post: <paste your Reddit post link>
-- Test subreddit: <paste your subreddit link>
+- Demo post: [dpd_dinnerparty](https://www.reddit.com/r/dpd_dinnerparty2_dev/comments/1ye9chn/dinner_party_disaster_seat_six_guests_survive_the/)
+- Test subreddit: [subreddit_link](https://www.reddit.com/r/dpd_dinnerparty2_dev/)
 
 ## How it is built
 
