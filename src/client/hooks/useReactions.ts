@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Seating } from '../../shared/placement';
-import { reactionsFor, type Reaction } from '../../shared/reactions';
+import { reactionsFor, strongestReactions, type Reaction } from '../../shared/reactions';
 import type { Guest } from '../../shared/types';
 import { play } from '../audio';
 import { cueForReaction } from '../../shared/sound';
@@ -15,7 +15,7 @@ export function useReactions(guests: readonly Guest[]) {
 
     const react = useCallback((prev: Seating, next: Seating) => {
         const now = Date.now();
-        for (const r of reactionsFor(prev, next, guests)) {
+        for (const r of strongestReactions(reactionsFor(prev, next, guests))) {
             const key = `${r.guestId}:${r.ruleId}:${r.outcome}`;
             const last = lastShown.current.get(key);
             if (last !== undefined && now - last < COOLDOWN_MS) continue;

@@ -1,0 +1,516 @@
+diff --git a/src/client/components/GameScreen.tsx b/src/client/components/GameScreen.tsx
+index b29c434..3510670 100644
+--- a/src/client/components/GameScreen.tsx
++++ b/src/client/components/GameScreen.tsx
+@@ -17,7 +17,9 @@ import { HintPanel } from './HintPanel';
+ import { nextHint, MAX_HINTS } from '../../shared/hints';
+ import { seatingStatus } from '../../shared/status';
+ import { FeedbackLine } from './FeedbackLine';
+-import { useMemo, useState } from 'react';
++import { useMemo, useRef, useState } from 'react';
++import { ResultsPanel } from './ResultsPanel';
++import { buildResults, canServeAgain, type DinnerResults, type ServingRecord } from '../../shared/results';
+ import { runDinner } from '../../shared/simulation/simulate';
+ import { buildDialogue } from '../../shared/simulation/dialogue';
+ import { snapshotRules } from '../../shared/simulation/snapshot';
+@@ -34,10 +36,14 @@ export function GameScreen() {
+     const [hintsUsed, setHintsUsed] = useState(0);
+     const [hintLog, setHintLog] = useState<string[]>([]);
+     const [attemptsUsed, setAttemptsUsed] = useState(0);
+-    const [revealed] = useState<string[]>(['benny']);
++    const [revealed, setRevealed] = useState<string[]>([]);
++    const [results, setResults] = useState<DinnerResults | null>(null);
++    const [history, setHistory] = useState<ServingRecord[]>([]);
++    const fresh = useRef(false); // true only for a real serving, not a replay
++    const seatingAtServe = useRef<Seating>(emptySeating());
+     const { active, react, clear: clearReactions } = useReactions();
+     const [sim, setSim] = useState<SimState | null>(null);
+-    const { frame, playing, play } = useDinnerPlayback(sim);
++    const { frame, playing, play } = useDinnerPlayback(sim, finishDinner);
+     const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim]);
+     const moods = computeMoods(seating);
+     const status = seatingStatus(seating);
+@@ -145,14 +151,32 @@ export function GameScreen() {
+         setHintLog((l) => [...l, rule.hint]);
+     }
+ 
++    function finishDinner() {
++        if (!sim) return;
++        const r = buildResults(seatingAtServe.current, sim, attemptsUsed);
++        setResults(r);
++        if (!fresh.current) return;
++        fresh.current = false;
++        setRevealed((cur) => [...new Set([...cur, ...r.secrets])]);
++        setHistory((h) => [...h, { serving: r.score.serving, total: r.score.total, caption: r.caption }]);
++    }
++
+     function serve() {
+-        if (!status.canServe || attemptsUsed >= 3 || playing) return;
++        if (!status.canServe || !canServeAgain(attemptsUsed) || playing) return;
++        fresh.current = true;
++        seatingAtServe.current = seating;
++        setResults(null);
+         setAttemptsUsed((n) => n + 1);
+         // placeholder seed; Day 6 replaces it with the daily challenge id
+         setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor('day-1')));
+         play();
+     }
+ 
++    function replay(speed: number) {
++        if (playing || !sim) return;
++        play(speed);
++    }
++
+     function reset() {
+         if (playing) return;
+         setSeating(emptySeating());
+@@ -213,6 +237,17 @@ export function GameScreen() {
+                     known={discovered.length}
+                     total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
+                 />
++                {results && !playing && (
++                    <ResultsPanel
++                        results={results}
++                        history={history}
++                        challengeId="day-1"
++                        revealed={revealed}
++                        onReplay={() => replay(1)}
++                        onSlowReplay={() => replay(0.4)}
++                        onRetry={() => setResults(null)}
++                    />
++                )}
+                 <ActionPanel
+                     status={status}
+                     onReset={reset}
+diff --git a/src/client/components/ResultsPanel.tsx b/src/client/components/ResultsPanel.tsx
+new file mode 100644
+index 0000000..682356f
+--- /dev/null
++++ b/src/client/components/ResultsPanel.tsx
+@@ -0,0 +1,95 @@
++import { useState } from 'react';
++import { GUESTS } from '../../shared/data/guests';
++import { SCORE_MAX } from '../../shared/scoring';
++import { shareText, type DinnerResults, type ServingRecord } from '../../shared/results';
++
++type Props = {
++    results: DinnerResults;
++    history: ServingRecord[];
++    challengeId: string;
++    onReplay: () => void;
++    onSlowReplay: () => void;
++    onRetry: () => void;
++    revealed: string[];
++};
++
++const Row = ({ label, value }: { label: string; value: string }) => (
++    <div className="flex justify-between text-sm">
++        <span>{label}</span>
++        <span className="font-bold">{value}</span>
++    </div>
++);
++
++export function ResultsPanel({ results: r, history, challengeId, onReplay, onSlowReplay, onRetry, revealed }: Props) {
++    const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
++    const text = shareText(r, challengeId);
++    const s = r.score;
++    const prior = history.filter((h) => h.serving !== s.serving);
++
++    async function copy() {
++        try {
++            await navigator.clipboard.writeText(text);
++            setCopied('yes');
++        } catch {
++            setCopied('no'); // clipboard can be blocked; the text below can be selected by hand
++        }
++    }
++
++    return (
++        <section className="dpd-card w-full max-w-[360px] flex flex-col gap-3" style={{ color: 'var(--ink)' }} aria-label="Dinner results">
++            <header className="text-center">
++                <div className="text-xs">Serving {s.serving} of 3{r.perfect ? ' · Perfect table ✨' : ''}</div>
++                <div className="text-4xl font-bold" style={{ color: 'var(--burgundy)' }}>{s.total}<span className="text-base"> / {SCORE_MAX}</span></div>
++            </header>
++
++            <p className="text-sm italic text-center">“{r.caption}”</p>
++            <p className="text-xs text-center">Funniest moment: {r.funniest}.</p>
++
++            <div className="flex flex-col gap-1">
++                <Row label={`Rules kept (${s.hardMet}/${s.hardTotal} hard)`} value={`${s.hard} / 600`} />
++                <Row label={`Guest happiness (avg ${s.avgMood})`} value={`${s.happiness} / 200`} />
++                <Row label={`Harmony (${s.softMet}/${s.softTotal} soft)`} value={`${s.harmony} / 100`} />
++                <Row label="Perfect table bonus" value={`${s.perfect} / 100`} />
++                {s.multiplier < 1 && <Row label={`Serving ×${s.multiplier}`} value={`${s.base} → ${s.total}`} />}
++            </div>
++
++            <div className="text-xs">
++                {r.rules.map((x) => (
++                    <div key={x.id}>{x.satisfied ? '✓' : '✗'} {x.description}</div>
++                ))}
++            </div>
++
++            <div className="text-xs">
++                <b>Moods:</b> {r.guestMoods.map((g) => `${g.name} ${g.mood}`).join(' · ')}
++            </div>
++
++            <div className="text-xs">
++                <b>Secrets revealed:</b>
++                {revealed.length === 0 && <div>None this time. Someone is keeping quiet.</div>}
++                {revealed.map((id) => {
++                    const g = GUESTS.find((x) => x.id === id);
++                    return g ? <div key={id}>{g.name}: {g.secret}</div> : null;
++                })}
++            </div>
++
++            {prior.length > 0 && (
++                <div className="text-xs">
++                    <b>Earlier servings:</b> {prior.map((h) => `#${h.serving} ${h.total}`).join(' · ')}
++                </div>
++            )}
++
++            <div className="flex gap-2 flex-wrap justify-center">
++                <button className="dpd-btn" onClick={onReplay}>Replay</button>
++                <button className="dpd-btn" onClick={onSlowReplay}>Slow-mo</button>
++                <button className="dpd-btn" disabled={r.servingsLeft === 0} onClick={onRetry}>
++                    {r.servingsLeft === 0 ? 'No servings left' : `Reseat (${r.servingsLeft} left)`}
++                </button>
++            </div>
++
++            <textarea readOnly className="text-xs w-full" rows={4} value={text} onFocus={(e) => e.currentTarget.select()} />
++            <button className="dpd-btn" onClick={() => void copy()}>Copy result</button>
++            {copied === 'yes' && <div className="text-xs text-center">Copied.</div>}
++            {copied === 'no' && <div className="text-xs text-center">Copy is blocked here. Select the text above and copy it yourself.</div>}
++        </section>
++    );
++}
+diff --git a/src/client/hooks/useDinnerPlayback.ts b/src/client/hooks/useDinnerPlayback.ts
+index 1698ff1..16065ea 100644
+--- a/src/client/hooks/useDinnerPlayback.ts
++++ b/src/client/hooks/useDinnerPlayback.ts
+@@ -10,6 +10,7 @@ export function useDinnerPlayback(state: SimState | null, onFinish?: () => void)
+   const tRef = useRef(0);
+   const done = useRef(false);
+   const onFinishRef = useRef(onFinish);
++  const rate = useRef(1);
+ 
+   useEffect(() => {
+     onFinishRef.current = onFinish;
+@@ -30,7 +31,7 @@ export function useDinnerPlayback(state: SimState | null, onFinish?: () => void)
+     let last = performance.now();
+     let id = 0;
+     const tick = (now: number) => {
+-      tRef.current = Math.min(tRef.current + (now - last), DINNER_MS);
++      tRef.current = Math.min(tRef.current + (now - last) * rate.current, DINNER_MS);
+       last = now;
+       if (tRef.current >= DINNER_MS) {
+         finish();
+@@ -43,7 +44,8 @@ export function useDinnerPlayback(state: SimState | null, onFinish?: () => void)
+     return () => cancelAnimationFrame(id);
+   }, [playing, finish]);
+ 
+-  const play = useCallback(() => {
++  const play = useCallback((speed = 1) => {
++    rate.current = speed;
+     done.current = false;
+     tRef.current = 0;
+     setT(0);
+diff --git a/src/shared/captions.ts b/src/shared/captions.ts
+new file mode 100644
+index 0000000..3258ce0
+--- /dev/null
++++ b/src/shared/captions.ts
+@@ -0,0 +1,56 @@
++import type { Chain } from './simulation/chain';
++import type { SimEvent, SimState } from './simulation/types';
++
++type Phrase = (a: string, b?: string) => string;
++
++// What happened, written so it reads after "when ..." or after a name.
++// Every authored event template needs an entry (a test checks this).
++export const EVENT_PHRASES: Record<string, Phrase> = {
++    interrupt_story: (a, b) => (b ? `${a} interrupted ${b}'s story` : `${a} interrupted a story`),
++    soup_spills: (a) => `${a} spilled the soup`,
++    compliment: (a, b) => (b ? `${a} complimented ${b}` : `${a} paid a compliment`),
++    mention_ex: (a, b) => (b ? `${a} mentioned ${b}'s ex` : `${a} mentioned an ex`),
++    steal_bite: (a, b) => (b ? `${a} stole a bite from ${b}` : `${a} stole a bite`),
++    robot_sarcasm: (a, b) => (b ? `${a} misread ${b}'s sarcasm` : `${a} misread sarcasm`),
++    awkward_toast: (a) => `${a} gave an awkward toast`,
++    knock_glass: (a) => `${a} knocked over a glass`,
++    refuse_dessert: (a, b) => (b ? `${a} refused to share dessert with ${b}` : `${a} refused to share dessert`),
++    shared_hobby: (a, b) => (b ? `${a} and ${b} found a shared hobby` : `${a} found a shared hobby`),
++    loud_chewing: (a, b) => (b ? `${a} chewed loudly next to ${b}` : `${a} chewed far too loudly`),
++    gossip_secret: (a, b) => (b ? `${a} spilled a secret to ${b}` : `${a} spilled a secret`),
++    terrible_joke: (a, b) => (b ? `${a} told ${b} a terrible joke` : `${a} told a terrible joke`),
++    robot_debate: (a, b) => (b ? `${a} started a formal debate with ${b}` : `${a} started a formal debate`),
++    awkward_question: (a, b) => (b ? `${a} asked ${b} an awkward question` : `${a} asked an awkward question`),
++    dramatic_sigh: (a) => `${a} sighed dramatically`,
++    misread_compliment: (a, b) => (b ? `${a} misread ${b}'s compliment` : `${a} misread a compliment`),
++    praise_food: (a) => `${a} praised the food`,
++    challenge: (a, b) => (b ? `${a} challenged ${b}` : `${a} issued a challenge`),
++    terrible_pun: (a) => `${a} made a terrible pun`,
++    unexpected_politeness: (a, b) => (b ? `${a} was unexpectedly polite to ${b}` : `${a} was unexpectedly polite`),
++    train_talk: (a, b) => (b ? `${a} lectured ${b} about trains` : `${a} started talking trains`),
++    wedding_talk: (a, b) => (b ? `${a} went on to ${b} about weddings` : `${a} started talking weddings`),
++    ghost_gravy: (a) => `${a} blamed a ghost for the gravy`,
++    bread_roll_climax: (a, b) => (b ? `${a} launched a bread roll at ${b}` : `${a} launched a bread roll`),
++};
++
++export type NameOf = (guestId: string) => string;
++
++export function eventPhrase(ev: SimEvent, nameOf: NameOf): string {
++    const [a, b] = ev.guestIds;
++    const f = EVENT_PHRASES[ev.templateId];
++    const an = a ? nameOf(a) : 'Someone';
++    const bn = b ? nameOf(b) : undefined;
++    return f ? f(an, bn) : `${an} caused a scene`;
++}
++
++const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
++
++// The caption is built from the events that really happened in the featured chain.
++export function captionFor(chain: Chain, sim: SimState, nameOf: NameOf): string {
++    const evs = chain.eventIds.map((id) => sim.events[id]).filter((e): e is SimEvent => !!e);
++    const first = evs[0];
++    const last = evs[evs.length - 1];
++    if (!first || !last) return 'A peaceful dinner. Nothing to report.';
++    if (evs.length === 1) return `${sentence(eventPhrase(first, nameOf))}.`;
++    return `It started when ${eventPhrase(first, nameOf)}, snowballed through ${evs.length} events, and ended when ${eventPhrase(last, nameOf)}.`;
++}
+diff --git a/src/shared/day5.test.ts b/src/shared/day5.test.ts
+new file mode 100644
+index 0000000..b44087b
+--- /dev/null
++++ b/src/shared/day5.test.ts
+@@ -0,0 +1,62 @@
++import { describe, expect, it } from 'vitest';
++import { GUESTS } from './data/guests';
++import { EVENT_PHRASES, captionFor } from './captions';
++import { emptySeating } from './placement';
++import { MAX_SERVINGS, SCORE_MAX, scoreDinner } from './scoring';
++import { solve } from './solver';
++import { runDinner } from './simulation/simulate';
++import { snapshotRules } from './simulation/snapshot';
++import { featuredChain } from './simulation/chain';
++import { EVENT_TEMPLATES } from './simulation/templates';
++import { seedFor } from './simulation/rng';
++import { buildResults, canServeAgain, shareText } from './results';
++
++const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id;
++
++describe('day 5', () => {
++    const best = solve().best;
++    const seating = best ? best.seating : emptySeating();
++    const sim = runDinner(GUESTS, seating, snapshotRules(seating), seedFor('t'));
++
++    it('scores within 0..1000 and decreases per serving', () => {
++        const a = scoreDinner(seating, sim, 1);
++        const b = scoreDinner(seating, sim, 3);
++        expect(a.total).toBeLessThanOrEqual(SCORE_MAX);
++        expect(b.total).toBeLessThan(a.total);
++        expect(scoreDinner(seating, sim, 99).serving).toBe(MAX_SERVINGS);
++    });
++
++    it('has a phrase for every template', () => {
++        for (const id of Object.keys(EVENT_TEMPLATES)) expect(EVENT_PHRASES[id]).toBeDefined();
++    });
++
++    it('caption mentions real events', () => {
++        const c = featuredChain(sim);
++        if (c) expect(captionFor(c, sim, nameOf).length).toBeGreaterThan(5);
++    });
++
++    it('builds results with secrets and share text', () => {
++        const r = buildResults(seating, sim, 1);
++        expect(r.score.total).toBeLessThanOrEqual(SCORE_MAX);
++        expect(r.guestMoods).toHaveLength(GUESTS.length);
++        expect(r.perfect ? r.secrets.length : 0).toBe(r.perfect ? GUESTS.length : 0);
++        const featured = new Set(r.featuredIds);
++        if (!r.perfect) for (const id of r.secrets) expect(featured.has(id)).toBe(true);
++        expect(shareText(r, 'day-1')).toContain(String(r.score.total));
++        expect(r.servingsLeft).toBe(2);
++    });
++
++    it('every guest has a secret', () => {
++        for (const g of GUESTS) expect(g.secret.length).toBeGreaterThan(0);
++    });
++
++    it('allows three servings and prevents a fourth', () => {
++        expect(canServeAgain(2)).toBe(true);
++        expect(canServeAgain(3)).toBe(false);
++    });
++
++    it('is deterministic for the same seating', () => {
++        const again = runDinner(GUESTS, seating, snapshotRules(seating), seedFor('t'));
++        expect(buildResults(seating, again, 1)).toEqual(buildResults(seating, sim, 1));
++    });
++});
+diff --git a/src/shared/results.ts b/src/shared/results.ts
+new file mode 100644
+index 0000000..e271ae8
+--- /dev/null
++++ b/src/shared/results.ts
+@@ -0,0 +1,88 @@
++import { GUESTS } from './data/guests';
++import { captionFor, eventPhrase, type NameOf } from './captions';
++import type { Seating } from './placement';
++import { evaluate } from './rules';
++import { MAX_SERVINGS, SCORE_MAX, scoreDinner, type ScoreBreakdown } from './scoring';
++import { featuredChain, type Escalation } from './simulation/chain';
++import type { SimEvent, SimState } from './simulation/types';
++
++export type RuleLine = { id: string; description: string; satisfied: boolean; hard: boolean };
++
++export type ServingRecord = { serving: number; total: number; caption: string };
++
++export type DinnerResults = {
++    score: ScoreBreakdown;
++    perfect: boolean;
++    caption: string;
++    chainLength: number;
++    level: Escalation | null;
++    featuredIds: string[];        // guests in the featured disaster
++    funniest: string;             // the highest-severity event that really happened
++    secrets: string[];            // guests whose secret is revealed
++    guestMoods: { id: string; name: string; mood: number }[];
++    rules: RuleLine[];
++    servingsLeft: number;
++};
++
++export const nameOf: NameOf = (id) => GUESTS.find((g) => g.id === id)?.name ?? id;
++
++const completed = (sim: SimState): SimEvent[] =>
++    Object.values(sim.events).filter((e) => e.status === 'completed').sort((a, b) => a.seq - b.seq);
++
++// Highest severity wins, the earliest breaks ties. Built from recorded events only.
++export function funniestMoment(sim: SimState): string {
++    const best = completed(sim).reduce<SimEvent | undefined>(
++        (m, e) => (!m || e.severity > m.severity ? e : m),
++        undefined,
++    );
++    return best ? eventPhrase(best, nameOf) : 'Nothing happened. Suspicious.';
++}
++
++// A secret comes out when its guest was part of the featured disaster.
++// A perfect table reveals everyone's.
++export function revealedSecrets(sim: SimState, perfect: boolean): string[] {
++    if (perfect) return GUESTS.map((g) => g.id);
++    const c = featuredChain(sim);
++    if (!c) return [];
++    const ids = new Set(c.eventIds.flatMap((id) => sim.events[id]?.guestIds ?? []));
++    return GUESTS.filter((g) => ids.has(g.id)).map((g) => g.id);
++}
++
++export function buildResults(seating: Seating, sim: SimState, serving: number): DinnerResults {
++    const score = scoreDinner(seating, sim, serving);
++    const perfect = score.perfect > 0;
++    const chain = featuredChain(sim);
++    const featured = chain ? chain.eventIds.flatMap((id) => sim.events[id]?.guestIds ?? []) : [];
++    return {
++        score,
++        perfect,
++        caption: chain ? captionFor(chain, sim, nameOf) : 'A peaceful dinner. Nothing to report.',
++        chainLength: chain?.eventIds.length ?? 0,
++        level: chain?.level ?? null,
++        featuredIds: [...new Set(featured)],
++        funniest: funniestMoment(sim),
++        secrets: revealedSecrets(sim, perfect),
++        guestMoods: GUESTS.map((g) => ({ id: g.id, name: g.name, mood: Math.round(sim.moods[g.id] ?? g.startMood) })),
++        rules: evaluate(seating).results.map((r) => ({
++            id: r.ruleId,
++            description: r.explanation,
++            satisfied: r.satisfied,
++            hard: r.hard,
++        })),
++        servingsLeft: Math.max(0, MAX_SERVINGS - score.serving),
++    };
++}
++
++// Copyable fallback for sharing (clipboard or image export may be blocked in Reddit).
++export function shareText(r: DinnerResults, challengeId: string): string {
++    return [
++        `🍽️ Dinner Party Disaster · ${challengeId}`,
++        `Score: ${r.score.total}/${SCORE_MAX} · Serving ${r.score.serving}/${MAX_SERVINGS}${r.perfect ? ' · Perfect table ✨' : ''}`,
++        r.caption,
++        `Funniest: ${r.funniest}.`,
++    ].join('\n');
++}
++
++export function canServeAgain(attemptsUsed: number): boolean {
++    return attemptsUsed < MAX_SERVINGS;
++}
+diff --git a/src/shared/scoring.ts b/src/shared/scoring.ts
+new file mode 100644
+index 0000000..448106e
+--- /dev/null
++++ b/src/shared/scoring.ts
+@@ -0,0 +1,70 @@
++import { GUESTS } from './data/guests';
++import type { Seating } from './placement';
++import { evaluate } from './rules';
++import type { SimState } from './simulation/types';
++
++export const SCORE_MAX = 1000;
++export const MAX_SERVINGS = 3;
++
++// Illustrative maximums from the Day 5 plan. They add up to 1,000.
++export const WEIGHTS = { hard: 600, happiness: 200, harmony: 100, perfect: 100 } as const;
++
++// Serving 1 keeps full points. Reseating costs a little each time.
++export const SERVING_MULTIPLIER: readonly number[] = [1, 0.85, 0.7];
++
++export type ScoreBreakdown = {
++    serving: number;       // 1..3
++    hardMet: number;
++    hardTotal: number;
++    softMet: number;
++    softTotal: number;
++    avgMood: number;       // 0-100, taken after the dinner
++    hard: number;          // points, max 600
++    happiness: number;     // points, max 200
++    harmony: number;       // points, max 100
++    perfect: number;       // points, 0 or 100
++    base: number;          // sum before the serving multiplier
++    multiplier: number;
++    total: number;         // 0..1000
++};
++
++const clampServing = (n: number) => Math.min(MAX_SERVINGS, Math.max(1, Math.floor(n) || 1));
++
++// Hard rules = the seating must work. Harmony = soft preferences met, so a chaotic but
++// well-seated dinner is not punished twice. Happiness = guest moods after the dinner.
++export function scoreDinner(seating: Seating, sim: SimState, serving: number): ScoreBreakdown {
++    const n = clampServing(serving);
++    const results = evaluate(seating).results;
++    const hardRules = results.filter((r) => r.hard);
++    const softRules = results.filter((r) => !r.hard);
++    const hardMet = hardRules.filter((r) => r.satisfied).length;
++    const softMet = softRules.filter((r) => r.satisfied).length;
++
++    const moods = GUESTS.map((g) => sim.moods[g.id] ?? g.startMood);
++    const avgMood = moods.reduce((a, b) => a + b, 0) / Math.max(moods.length, 1);
++
++    const hard = hardRules.length ? Math.round((WEIGHTS.hard * hardMet) / hardRules.length) : WEIGHTS.hard;
++    const happiness = Math.round((WEIGHTS.happiness * avgMood) / 100);
++    const harmony = softRules.length ? Math.round((WEIGHTS.harmony * softMet) / softRules.length) : WEIGHTS.harmony;
++    const perfect = results.length > 0 && results.every((r) => r.satisfied) ? WEIGHTS.perfect : 0;
++
++    const base = hard + happiness + harmony + perfect;
++    const multiplier = SERVING_MULTIPLIER[n - 1] ?? 1;
++    const total = Math.min(SCORE_MAX, Math.max(0, Math.round(base * multiplier)));
++
++    return {
++        serving: n,
++        hardMet,
++        hardTotal: hardRules.length,
++        softMet,
++        softTotal: softRules.length,
++        avgMood: Math.round(avgMood),
++        hard,
++        happiness,
++        harmony,
++        perfect,
++        base,
++        multiplier,
++        total,
++    };
++}

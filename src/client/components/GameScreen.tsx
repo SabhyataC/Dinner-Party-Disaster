@@ -35,6 +35,8 @@ import { saveHintsOnServer, serveOnServer, useGameServer } from '../hooks/useGam
 import { EMPTY_COMMUNITY, EMPTY_PROGRESS, EMPTY_STATS, parseSeating, type Board, type CommunityStats, type PlayerStats } from '../../shared/progress';
 import { dailyId } from '../../shared/daily';
 import { ResultsPanel } from './ResultsPanel';
+import { InfoSheet } from './InfoSheet';
+import { GuestMini } from './GuestMini';
 import { Intro } from './Intro';
 import { DailyComplete } from './DailyComplete';
 import { dayStatus } from '../../shared/entry';
@@ -87,6 +89,9 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     const [restored] = useState(() => (lastServing ? restoreServing(challengeId, lastServing) : null));
     const [results, setResults] = useState<DinnerResults | null>(restored?.results ?? null);
     const [intro, setIntro] = useState(saved.servings.length === 0);
+    const [resultsOpen, setResultsOpen] = useState(true);
+    const [infoOpen, setInfoOpen] = useState(false);
+    const [profileOpen, setProfileOpen] = useState(false);
     const [shared, setShared] = useState(init?.shared ?? false);
     const sound = useSound();
     const [history, setHistory] = useState<ServingRecord[]>(() =>
@@ -184,7 +189,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     const propsView =
         playing && frame
             ? {
-                plates: seating.flatMap((id, i) => (id ? [i] : [])),
+                plates: [] as number[],
                 event: (() => {
                     const kind = activeEvent ? propFor(activeEvent.templateId) : null;
                     const first = activeEvent?.guestIds[0];
@@ -297,6 +302,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
             pending.current = null;
         }
         setResults(r);
+        setResultsOpen(true);
         setReplaying(false);
         playCue(r.perfect ? 'perfect' : 'results');
         tutorial('finish');
@@ -358,88 +364,99 @@ function GameBoard({ init }: { init: InitResponse | null }) {
     const day = dayStatus(history);
     if (intro) return <Intro title={title} challengeId={challengeId} guests={GUESTS} onStart={() => setIntro(false)} />;
 
+    const slotGuest = !!selectedGuest;
+    const exhausted = attemptsUsed >= MAX_SERVINGS && !playing;
+
     return (
-        <div
-            ref={topRef}
-            style={{ background: 'var(--bg)' }}
-            className="min-h-screen p-3 flex flex-col items-center gap-3"
-        >
+        <div ref={topRef} className="shell">
             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-                <Header onHelp={restartTutorial} sfxOn={sound.prefs.sfx} musicOn={sound.prefs.music} onToggleSfx={sound.toggleSfx} onToggleMusic={sound.toggleMusic} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
+                <Header onHelp={restartTutorial} onInfo={() => setInfoOpen(true)} sfxOn={sound.prefs.sfx} musicOn={sound.prefs.music} onToggleSfx={sound.toggleSfx} onToggleMusic={sound.toggleMusic} title={title} challengeId={challengeId} />
 
-                {tut && (
-                    <TutorialCard
-                        step={tut}
-                        onNext={() => tutorial('next')}
-                        onDone={() => tutorial('done')}
-                        onSkip={() => {
-                            setTut(null);
-                            markTutorialSeen();
+                <main className="stage">
+                    <div className="table-area">
+                    <Table
+                        seats={seats}
+                        selected={selectedSeat}
+                        relationships={rels}
+                        activeRel={activeRelObj ? activeKey : null}
+                        onRelHover={setHoverRel}
+                        onRelSelect={(k) => {
+                            setSelectedRel((p) => (p === k ? null : k));
+                            tutorial('web');
                         }}
+                        onSeatClick={onSeatClick}
+                        moods={moods}
+                        reactions={active}
+                        simFaces={simFaces}
+                        lit={lit}
+                        bubbles={bubbles}
+                        anims={anims}
+                        camera={camera}
+                        moment={moment}
+                        flashKeys={flashKeys}
+                        props={propsView}
                     />
-                )}
-
-                <Table
-                    seats={seats}
-                    selected={selectedSeat}
-                    relationships={rels}
-                    activeRel={activeRelObj ? activeKey : null}
-                    onRelHover={setHoverRel}
-                    onRelSelect={(k) => {
-                        setSelectedRel((p) => (p === k ? null : k));
-                        tutorial('web');
-                    }}
-                    onSeatClick={onSeatClick}
-                    moods={moods}
-                    reactions={active}
-                    simFaces={simFaces}
-                    lit={lit}
-                    bubbles={bubbles}
-                    anims={anims}
-                    camera={camera}
-                    moment={moment}
-                    flashKeys={flashKeys}
-                    props={propsView}
-                />
-                <RelationshipLegend />
-                <RelationshipNote rel={activeRelObj} guests={GUESTS} />
-                <FeedbackLine text={feedback} />
-                {playing && replaying && (
-                    <div className="flex gap-2" role="group" aria-label="Replay controls">
-                        <button className="dpd-btn" onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
-                        <button className="dpd-btn" onClick={restart}>Restart</button>
-                        <button className="dpd-btn" onClick={skip}>Exit replay</button>
                     </div>
-                )}
 
-                <Tray>
-                    {unseated.map((g) => (
-                        <DraggableGuest
-                            key={g.id}
-                            guest={g}
-                            selected={selectedId === g.id}
-                            onClick={() => onGuestClick(g.id)}
-                        />
-                    ))}
-                </Tray>
-                <GuestPanel
-                    key={selectedGuest?.id ?? 'none'}
-                    guest={selectedGuest}
-                    guests={GUESTS}
-                    discovered={discovered}
-                    secretRevealed={selectedGuest ? revealed.includes(selectedGuest.id) : false}
-                    onClose={clearSelection}
-                    mood={selectedGuest ? moods[selectedGuest.id] : undefined}
-                    reaction={selectedGuest ? active[selectedGuest.id]?.line : undefined}
+                    <div className="slot">
+                        {tut ? (
+                            <TutorialCard
+                                step={tut}
+                                onNext={() => tutorial('next')}
+                                onDone={() => tutorial('done')}
+                                onSkip={() => {
+                                    setTut(null);
+                                    markTutorialSeen();
+                                }}
+                            />
+                        ) : slotGuest ? (
+                            <GuestMini
+                                key={selectedGuest.id}
+                                guest={selectedGuest}
+                                mood={moods[selectedGuest.id]}
+                                reaction={active[selectedGuest.id]?.line}
+                                onMore={() => setProfileOpen(true)}
+                                onClose={clearSelection}
+                            />
+                        ) : activeRelObj ? (
+                            <RelationshipNote rel={activeRelObj} guests={GUESTS} />
+                        ) : exhausted ? (
+                            <DailyComplete best={day.best} stats={stats} board={board} username={username} />
+                        ) : (
+                            <>
+                                <FeedbackLine text={notice ?? feedback} />
+                                <RelationshipLegend />
+                            </>
+                        )}
+                    </div>
+
+                    <Tray empty={unseated.length === 0}>
+                        {unseated.map((g) => (
+                            <DraggableGuest
+                                key={g.id}
+                                guest={g}
+                                selected={selectedId === g.id}
+                                onClick={() => onGuestClick(g.id)}
+                            />
+                        ))}
+                    </Tray>
+                </main>
+
+                <ActionPanel
+                    status={{ ...status, canServe: status.canServe && !busy }}
+                    onReset={reset}
+                    onHint={giveHint}
+                    hintsLeft={MAX_HINTS - hintsUsed}
+                    canHint={nextHint(discovered, hintsUsed, GUESTS) !== null}
+                    onServe={() => void serve()}
+                    attemptsLeft={3 - attemptsUsed}
+                    replay={playing && replaying ? { paused, onPause: togglePause, onRestart: restart, onExit: skip } : undefined}
+                    results={results && !playing && !resultsOpen ? { score: results.score.total, onOpen: () => setResultsOpen(true) } : undefined}
                 />
 
-                <HintPanel
-                    hints={hintLog}
-                    known={discovered.length}
-                    total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
-                />
-                {results && !playing && (
+                {results && !playing && resultsOpen && (
                     <ResultsPanel
+                        onClose={() => setResultsOpen(false)}
                         results={results}
                         history={history}
                         challengeId={challengeId}
@@ -453,23 +470,36 @@ function GameBoard({ init }: { init: InitResponse | null }) {
                         onReplay={() => replay(1)}
                         onSlowReplay={() => replay(0.4)}
                         onFeatured={() => replay(1, 'featured')}
-                        onRetry={() => setResults(null)}
+                        onRetry={() => { setResults(null); setResultsOpen(true); }}
                     />
                 )}
-                {notice && <div role="status" className="text-sm text-center max-w-[360px]" style={{ color: 'var(--burgundy)' }}>{notice}</div>}
-                {attemptsUsed >= MAX_SERVINGS && !playing && (
-                    <DailyComplete best={day.best} stats={stats} board={board} username={username} />
+
+                {profileOpen && selectedGuest && (
+                    <InfoSheet title={selectedGuest.name} onClose={() => setProfileOpen(false)}>
+                        <GuestPanel
+                            guest={selectedGuest}
+                            guests={GUESTS}
+                            discovered={discovered}
+                            secretRevealed={revealed.includes(selectedGuest.id)}
+                            mood={moods[selectedGuest.id]}
+                            reaction={active[selectedGuest.id]?.line}
+                        />
+                    </InfoSheet>
                 )}
-                <StatsPanel stats={stats} community={community} board={board} username={username} />
-                <ActionPanel
-                    status={{ ...status, canServe: status.canServe && !busy }}
-                    onReset={reset}
-                    onHint={giveHint}
-                    hintsLeft={MAX_HINTS - hintsUsed}
-                    canHint={nextHint(discovered, hintsUsed, GUESTS) !== null}
-                    onServe={() => void serve()}
-                    attemptsLeft={3 - attemptsUsed}
-                />
+
+                {infoOpen && (
+                    <InfoSheet onClose={() => setInfoOpen(false)}>
+                        <HintPanel
+                            hints={hintLog}
+                            known={discovered.length}
+                            total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
+                        />
+                        {attemptsUsed >= MAX_SERVINGS && (
+                            <DailyComplete best={day.best} stats={stats} board={board} username={username} />
+                        )}
+                        <StatsPanel stats={stats} community={community} board={board} username={username} />
+                    </InfoSheet>
+                )}
             </DndContext>
         </div>
     );

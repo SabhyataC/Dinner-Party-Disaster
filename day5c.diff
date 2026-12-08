@@ -1,0 +1,120 @@
+--- a/src/server/core/game.ts
++++ b/src/server/core/game.ts
+@@ -99,27 +99,33 @@
+     await store.expire(slotKey(day, user), TTL_SECONDS);
+     if (n > MAX_SERVINGS) return { ok: false, reason: 'no_servings' };
+ 
+-    const sim = runDinner(GUESTS, seating, snapshotRules(seating), seedFor(day));
+-    const results = buildResults(seating, sim, n);
+-    const record: StoredServing = {
+-        serving: n,
+-        total: results.score.total,
+-        caption: results.caption,
+-        seating,
+-        secrets: results.secrets,
+-    };
+-    await store.set(servingKey(day, user, n), JSON.stringify(record));
+-    await store.expire(servingKey(day, user, n), TTL_SECONDS);
++    // If anything fails after the slot was taken, give the slot back so a server error never costs a serving.
++    try {
++        const sim = runDinner(GUESTS, seating, snapshotRules(seating), seedFor(day));
++        const results = buildResults(seating, sim, n);
++        const record: StoredServing = {
++            serving: n,
++            total: results.score.total,
++            caption: results.caption,
++            seating,
++            secrets: results.secrets,
++        };
++        await store.set(servingKey(day, user, n), JSON.stringify(record));
++        await store.expire(servingKey(day, user, n), TTL_SECONDS);
+ 
+-    const stats = nextStats(await loadStats(store, user), day, results.score.total);
+-    await store.set(statsKey(user), JSON.stringify(stats));
++        const stats = nextStats(await loadStats(store, user), day, results.score.total);
++        await store.set(statsKey(user), JSON.stringify(stats));
+ 
+-    // the board keeps each player's best serving of the day
+-    const prev = await store.zScore(boardKey(day), user);
+-    if (prev === undefined || results.score.total > prev) {
+-        await store.zAdd(boardKey(day), { member: user, score: results.score.total });
+-        await store.expire(boardKey(day), TTL_SECONDS);
+-    }
++        // the board keeps each player's best serving of the day
++        const prev = await store.zScore(boardKey(day), user);
++        if (prev === undefined || results.score.total > prev) {
++            await store.zAdd(boardKey(day), { member: user, score: results.score.total });
++            await store.expire(boardKey(day), TTL_SECONDS);
++        }
+ 
+-    return { ok: true, results, stats, board: await loadBoard(store, day, user) };
++        return { ok: true, results, stats, board: await loadBoard(store, day, user) };
++    } catch (error) {
++        await store.incrBy(slotKey(day, user), -1);
++        throw error;
++    }
+ }
+--- a/src/server/routes/api.ts
++++ b/src/server/routes/api.ts
+@@ -60,7 +60,8 @@
+     return c.json<ServeResponse>({ type: 'serve', challengeId: day, results: out.results, stats: out.stats, board: out.board });
+   } catch (error) {
+     console.error('API Serve Error:', error);
+-    return c.json<ErrorResponse>({ status: 'error', message: 'Could not serve the dinner' }, 500);
++    const detail = error instanceof Error ? error.message : 'unknown error';
++    return c.json<ErrorResponse>({ status: 'error', message: `Could not serve the dinner: ${detail}` }, 500);
+   }
+ });
+ 
+--- a/src/client/hooks/useGameServer.ts
++++ b/src/client/hooks/useGameServer.ts
+@@ -31,7 +31,7 @@
+ export type ServeResult =
+     | { kind: 'ok'; data: ServeResponse }
+     | { kind: 'no_servings' }
+-    | { kind: 'failed' };
++    | { kind: 'failed'; reason: string };
+ 
+ export async function serveOnServer(seating: readonly (string | null)[]): Promise<ServeResult> {
+     try {
+@@ -42,9 +42,11 @@
+         });
+         if (res.status === 409) return { kind: 'no_servings' };
+         const data: unknown = await res.json();
+-        return res.ok && isServeResponse(data) ? { kind: 'ok', data } : { kind: 'failed' };
++        if (res.ok && isServeResponse(data)) return { kind: 'ok', data };
++        const message = typeof data === 'object' && data !== null && 'message' in data ? String(data.message) : `status ${res.status}`;
++        return { kind: 'failed', reason: message };
+     } catch {
+-        return { kind: 'failed' };
++        return { kind: 'failed', reason: 'no connection' };
+     }
+ }
+ 
+--- a/src/client/components/GameScreen.tsx
++++ b/src/client/components/GameScreen.tsx
+@@ -214,7 +214,7 @@
+                 pending.current = { results: out.data.results, stats: out.data.stats, board: out.data.board };
+                 seed = out.data.challengeId;
+             } else {
+-                setNotice('Could not reach the server. This dinner will not be saved.');
++                setNotice(`This dinner will not be saved (${out.reason}).`);
+             }
+         }
+         fresh.current = true;
+--- a/src/server/core/game.test.ts
++++ b/src/server/core/game.test.ts
+@@ -88,4 +88,13 @@
+         expect(st.bestStreak).toBe(2);
+         expect(st.played).toBe(3);
+     });
++
++    it('gives the serving back when saving fails', async () => {
++        const s = fakeStore();
++        const broken: Store = { ...s, zAdd: async () => { throw new Error('redis down'); } };
++        await expect(serveDinner(broken, DAY, 'amy', good)).rejects.toThrow('redis down');
++        // the failed attempt did not use up a serving
++        const outs = await Promise.all([1, 2, 3].map(() => serveDinner(s, DAY, 'amy', good)));
++        expect(outs.every((o) => o.ok)).toBe(true);
++    });
+ });

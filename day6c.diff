@@ -1,0 +1,631 @@
+diff -ruN a/src/client/audio.ts b/src/client/audio.ts
+--- a/src/client/audio.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/audio.ts	2026-12-07 00:07:00.345263809 +0530
+@@ -0,0 +1,196 @@
++import {
++    CUES, DEFAULT_PREFS, MUSIC_BARS, MUSIC_BEAT, createGate, parsePrefs,
++    type CueId, type Note, type SoundPrefs,
++} from '../shared/sound';
++
++// The sound engine: one small audio graph shared by the whole game.
++// Browsers only allow sound after a tap, so nothing starts until unlock() runs on the first tap.
++// Storage and audio can both be blocked inside a post, so every call is guarded and the game works silently.
++const KEY = 'dpd-sound';
++const SFX_VOLUME = 0.5;
++const MUSIC_VOLUME = 0.12;
++const AMBIENCE_VOLUME = 0.05;
++
++let prefs: SoundPrefs = load();
++let ctx: AudioContext | null = null;
++let sfxBus: GainNode | null = null;
++let musicBus: GainNode | null = null;
++let ambienceBus: GainNode | null = null;
++let ambienceSource: AudioBufferSourceNode | null = null;
++let musicTimer: ReturnType<typeof setInterval> | null = null;
++let musicNextAt = 0;
++let musicBar = 0;
++let ambienceWanted = false;
++const gate = createGate();
++
++function load(): SoundPrefs {
++    try {
++        return parsePrefs(localStorage.getItem(KEY));
++    } catch {
++        return DEFAULT_PREFS;
++    }
++}
++
++function save(): void {
++    try {
++        localStorage.setItem(KEY, JSON.stringify(prefs));
++    } catch {
++        // not saved: the choice only lasts until the post is closed
++    }
++}
++
++export const getPrefs = (): SoundPrefs => prefs;
++
++function build(): boolean {
++    if (ctx) return true;
++    try {
++        const c = new AudioContext();
++        sfxBus = c.createGain();
++        sfxBus.gain.value = prefs.sfx ? SFX_VOLUME : 0;
++        sfxBus.connect(c.destination);
++        musicBus = c.createGain();
++        musicBus.gain.value = prefs.music ? MUSIC_VOLUME : 0;
++        musicBus.connect(c.destination);
++        ambienceBus = c.createGain();
++        ambienceBus.gain.value = 0;
++        ambienceBus.connect(c.destination);
++        ctx = c;
++        return true;
++    } catch {
++        return false;
++    }
++}
++
++function tone(c: AudioContext, bus: GainNode, note: Note, start: number, scale = 1): void {
++    const osc = c.createOscillator();
++    const g = c.createGain();
++    osc.type = note.wave;
++    osc.frequency.setValueAtTime(note.freq, start);
++    if (note.to !== undefined) osc.frequency.exponentialRampToValueAtTime(note.to, start + note.dur);
++    const peak = note.gain * scale;
++    g.gain.setValueAtTime(0.0001, start);
++    g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), start + Math.min(0.015, note.dur / 3));
++    g.gain.exponentialRampToValueAtTime(0.0001, start + note.dur);
++    osc.connect(g).connect(bus);
++    osc.start(start);
++    osc.stop(start + note.dur + 0.02);
++}
++
++function noiseBuffer(c: AudioContext, seconds: number): AudioBuffer {
++    const buf = c.createBuffer(1, Math.floor(c.sampleRate * seconds), c.sampleRate);
++    const data = buf.getChannelData(0);
++    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
++    return buf;
++}
++
++export function play(id: CueId): void {
++    if (!prefs.sfx || !ctx || !sfxBus || ctx.state !== 'running') return;
++    if (!gate.allow(id, performance.now())) return;
++    const cue = CUES[id];
++    const t0 = ctx.currentTime + 0.01;
++    for (const note of cue.notes) tone(ctx, sfxBus, note, t0 + note.at);
++    for (const burst of cue.bursts) {
++        const src = ctx.createBufferSource();
++        src.buffer = noiseBuffer(ctx, burst.dur);
++        const filter = ctx.createBiquadFilter();
++        filter.type = 'bandpass';
++        filter.frequency.value = Math.sqrt(burst.lo * burst.hi);
++        filter.Q.value = 0.6;
++        const g = ctx.createGain();
++        g.gain.setValueAtTime(burst.gain, t0 + burst.at);
++        g.gain.exponentialRampToValueAtTime(0.0001, t0 + burst.at + burst.dur);
++        src.connect(filter).connect(g).connect(sfxBus);
++        src.start(t0 + burst.at);
++    }
++}
++
++function scheduleBar(c: AudioContext, bus: GainNode, index: number, at: number): void {
++    const bar = MUSIC_BARS[index % MUSIC_BARS.length];
++    if (!bar) return;
++    for (const f of bar.chord) tone(c, bus, { at: 0, dur: MUSIC_BEAT * 4, freq: f, wave: 'sine', gain: 0.5 }, at);
++    bar.melody.forEach((f, i) => tone(c, bus, { at: 0, dur: MUSIC_BEAT * 0.9, freq: f, wave: 'triangle', gain: 0.35 }, at + i * MUSIC_BEAT));
++}
++
++function musicTick(): void {
++    if (!ctx || !musicBus || ctx.state !== 'running') return;
++    if (musicNextAt < ctx.currentTime) musicNextAt = ctx.currentTime + 0.05;
++    while (musicNextAt < ctx.currentTime + 2.5) {
++        scheduleBar(ctx, musicBus, musicBar, musicNextAt);
++        musicBar += 1;
++        musicNextAt += MUSIC_BEAT * 4;
++    }
++}
++
++function startMusic(): void {
++    if (!ctx || !musicBus || musicTimer) return;
++    musicBus.gain.setTargetAtTime(MUSIC_VOLUME, ctx.currentTime, 0.3);
++    musicNextAt = 0;
++    musicTick();
++    musicTimer = setInterval(musicTick, 800);
++}
++
++function stopMusic(): void {
++    if (musicTimer) clearInterval(musicTimer);
++    musicTimer = null;
++    if (ctx && musicBus) musicBus.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
++}
++
++function applyAmbience(): void {
++    if (!ctx || !ambienceBus) return;
++    const on = ambienceWanted && prefs.sfx;
++    if (on && !ambienceSource) {
++        const src = ctx.createBufferSource();
++        src.buffer = noiseBuffer(ctx, 3);
++        src.loop = true;
++        const filter = ctx.createBiquadFilter();
++        filter.type = 'bandpass';
++        filter.frequency.value = 600;
++        filter.Q.value = 0.8;
++        src.connect(filter).connect(ambienceBus);
++        src.start();
++        ambienceSource = src;
++    }
++    ambienceBus.gain.setTargetAtTime(on ? AMBIENCE_VOLUME : 0, ctx.currentTime, 0.4);
++    if (!on && ambienceSource) {
++        const old = ambienceSource;
++        ambienceSource = null;
++        setTimeout(() => old.stop(), 1500);
++    }
++}
++
++// Call from a tap. Starts the audio graph the first time and the music if it is switched on.
++export function unlock(): void {
++    if (!build() || !ctx) return;
++    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
++    if (prefs.music) startMusic();
++    applyAmbience();
++}
++
++// The room murmur that plays under the dinner.
++export function setAmbience(on: boolean): void {
++    ambienceWanted = on;
++    applyAmbience();
++}
++
++export function setSfx(on: boolean): void {
++    prefs = { ...prefs, sfx: on };
++    save();
++    if (ctx && sfxBus) sfxBus.gain.setTargetAtTime(on ? SFX_VOLUME : 0, ctx.currentTime, 0.05);
++    applyAmbience();
++}
++
++export function setMusic(on: boolean): void {
++    prefs = { ...prefs, music: on };
++    save();
++    if (on) startMusic();
++    else stopMusic();
++}
++
++// Silence when the post is not on screen
++if (typeof document !== 'undefined') {
++    document.addEventListener('visibilitychange', () => {
++        if (!ctx) return;
++        if (document.hidden) void ctx.suspend().catch(() => undefined);
++        else void ctx.resume().catch(() => undefined);
++    });
++}
+diff -ruN a/src/client/components/GameScreen.tsx b/src/client/components/GameScreen.tsx
+--- a/src/client/components/GameScreen.tsx	2026-12-07 00:07:00.343011533 +0530
++++ b/src/client/components/GameScreen.tsx	2026-12-07 00:07:00.345382761 +0530
+@@ -17,7 +17,10 @@
+ import { nextHint, MAX_HINTS } from '../../shared/hints';
+ import { seatingStatus } from '../../shared/status';
+ import { FeedbackLine } from './FeedbackLine';
+-import { useMemo, useRef, useState } from 'react';
++import { useEffect, useMemo, useRef, useState } from 'react';
++import { useSound } from '../hooks/useSound';
++import { play as playCue, setAmbience } from '../audio';
++import { cueForEvent } from '../../shared/sound';
+ import type { BubbleView } from './Table';
+ import { animFor, momentFor } from '../../shared/animation';
+ import { CAMERA_IDENTITY, cameraView } from '../../shared/camera';
+@@ -84,6 +87,7 @@
+     const [results, setResults] = useState<DinnerResults | null>(restored?.results ?? null);
+     const [intro, setIntro] = useState(saved.servings.length === 0);
+     const [shared, setShared] = useState(init?.shared ?? false);
++    const sound = useSound();
+     const [history, setHistory] = useState<ServingRecord[]>(() =>
+         saved.servings.map((x) => ({ serving: x.serving, total: x.total, caption: x.caption })));
+     const fresh = useRef(false); // true only for a real serving, not a replay
+@@ -189,6 +193,19 @@
+             }
+             : undefined;
+ 
++    // Sound follows the dinner: room murmur while it plays, and one cue as each event starts
++    const eventCue = activeEvent
++        ? cueForEvent(EVENT_TEMPLATES[activeEvent.templateId]?.type ?? null, frame?.chain?.step ?? 0, climax)
++        : null;
++    const activeEventId = activeEvent?.id ?? null;
++    useEffect(() => {
++        if (activeEventId && eventCue) playCue(eventCue);
++    }, [activeEventId, eventCue]);
++    useEffect(() => {
++        setAmbience(playing);
++        return () => setAmbience(false);
++    }, [playing]);
++
+     const feedback = dinnerText ?? baseFeedback;
+     const [selectedRel, setSelectedRel] = useState<string | null>(null);
+     const [hoverRel, setHoverRel] = useState<string | null>(null);
+@@ -208,6 +225,7 @@
+ 
+     function applySeating(next: Seating) {
+         react(seating, next);
++        playCue(next.filter((id) => id !== null).length < seating.filter((id) => id !== null).length ? 'unseat' : 'seat');
+         setSeating(next);
+         const seated = next.filter((id) => id !== null).length;
+         if (seated > 0) tutorial('seat', ...(seated === 6 ? (['full'] as const) : []));
+@@ -235,6 +253,7 @@
+         } else {
+             setSelectedId(id);
+             setSelectedSeat(null);
++            playCue('select');
+             tutorial('select');
+         }
+     }
+@@ -261,6 +280,7 @@
+         setDiscovered((d) => [...d, rule.id]);
+         setHintsUsed((n) => n + 1);
+         setHintLog((l) => [...l, rule.hint]);
++        playCue('hint');
+         tutorial('hint');
+         if (init) saveHintsOnServer([...discovered, rule.id], hintsUsed + 1);
+     }
+@@ -276,6 +296,7 @@
+         }
+         setResults(r);
+         setReplaying(false);
++        playCue(r.perfect ? 'perfect' : 'results');
+         tutorial('finish');
+         if (!fresh.current) return;
+         fresh.current = false;
+@@ -305,6 +326,7 @@
+             }
+         }
+         fresh.current = true;
++        playCue('serve');
+         topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+         seatingAtServe.current = seating;
+         setServed(seating);
+@@ -341,7 +363,7 @@
+             className="min-h-screen p-3 flex flex-col items-center gap-3"
+         >
+             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+-                <Header onHelp={restartTutorial} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
++                <Header onHelp={restartTutorial} sfxOn={sound.prefs.sfx} musicOn={sound.prefs.music} onToggleSfx={sound.toggleSfx} onToggleMusic={sound.toggleMusic} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
+ 
+                 {tut && (
+                     <TutorialCard
+diff -ruN a/src/client/components/Header.tsx b/src/client/components/Header.tsx
+--- a/src/client/components/Header.tsx	2026-12-07 00:07:00.343025236 +0530
++++ b/src/client/components/Header.tsx	2026-12-07 00:07:00.345402631 +0530
+@@ -1,20 +1,24 @@
+-import { useState } from 'react';
+-
+ export function Header({
+     title = 'The Wedding From Hell',
+     theme = 'Wedding',
+     challengeId = '',
+     servingsLeft = 3,
+     onHelp,
++    sfxOn = true,
++    musicOn = true,
++    onToggleSfx,
++    onToggleMusic,
+ }: {
+     title?: string;
+     theme?: string;
+     challengeId?: string;
+     servingsLeft?: number;
+     onHelp?: () => void;
++    sfxOn?: boolean;
++    musicOn?: boolean;
++    onToggleSfx?: () => void;
++    onToggleMusic?: () => void;
+ }) {
+-    const [soundOn, setSoundOn] = useState(true);
+-
+     return (
+         <div className="w-full max-w-[360px] flex flex-col items-center gap-1">
+             <h1
+@@ -36,11 +40,21 @@
+                         ❓
+                     </button>
+                     <button
+-                        aria-label="Toggle sound"
++                        aria-label={sfxOn ? 'Turn sound effects off' : 'Turn sound effects on'}
++                        aria-pressed={sfxOn}
+                         className="cursor-pointer"
+-                        onClick={() => setSoundOn(!soundOn)}
++                        onClick={onToggleSfx}
+                     >
+-                        {soundOn ? '🔊' : '🔇'}
++                        {sfxOn ? '🔊' : '🔇'}
++                    </button>
++                    <button
++                        aria-label={musicOn ? 'Turn music off' : 'Turn music on'}
++                        aria-pressed={musicOn}
++                        className="cursor-pointer"
++                        style={{ opacity: musicOn ? 1 : 0.45 }}
++                        onClick={onToggleMusic}
++                    >
++                        🎵
+                     </button>
+                 </span>
+             </div>
+diff -ruN a/src/client/hooks/useReactions.ts b/src/client/hooks/useReactions.ts
+--- a/src/client/hooks/useReactions.ts	2026-12-07 00:07:00.343253429 +0530
++++ b/src/client/hooks/useReactions.ts	2026-12-07 00:07:00.345619151 +0530
+@@ -2,6 +2,8 @@
+ import type { Seating } from '../../shared/placement';
+ import { reactionsFor, type Reaction } from '../../shared/reactions';
+ import type { Guest } from '../../shared/types';
++import { play } from '../audio';
++import { cueForReaction } from '../../shared/sound';
+ 
+ const SHOW_MS = 2200;     // how long a bubble stays up
+ const COOLDOWN_MS = 2500; // same guest + same rule + same outcome is muted for this long
+@@ -18,6 +20,8 @@
+             const last = lastShown.current.get(key);
+             if (last !== undefined && now - last < COOLDOWN_MS) continue;
+             lastShown.current.set(key, now);
++            const cue = cueForReaction(r.expression);
++            if (cue) play(cue);
+ 
+             setActive((a) => ({ ...a, [r.guestId]: r }));
+             window.clearTimeout(timers.current.get(r.guestId));
+diff -ruN a/src/client/hooks/useSound.ts b/src/client/hooks/useSound.ts
+--- a/src/client/hooks/useSound.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/hooks/useSound.ts	2026-12-07 00:07:00.345592451 +0530
+@@ -0,0 +1,33 @@
++import { useEffect, useState } from 'react';
++import { getPrefs, play, setMusic, setSfx, unlock } from '../audio';
++import type { SoundPrefs } from '../../shared/sound';
++
++// Sound settings for the screen. The first tap anywhere unlocks audio (browsers need a tap first).
++export function useSound() {
++    const [prefs, setPrefs] = useState<SoundPrefs>(getPrefs);
++
++    useEffect(() => {
++        const on = (e: Event) => {
++            unlock();
++            if (e.target instanceof Element && e.target.closest('.dpd-btn')) play('button');
++        };
++        window.addEventListener('pointerdown', on);
++        window.addEventListener('keydown', on);
++        return () => {
++            window.removeEventListener('pointerdown', on);
++            window.removeEventListener('keydown', on);
++        };
++    }, []);
++
++    return {
++        prefs,
++        toggleSfx: () => {
++            setSfx(!prefs.sfx);
++            setPrefs(getPrefs());
++        },
++        toggleMusic: () => {
++            setMusic(!prefs.music);
++            setPrefs(getPrefs());
++        },
++    };
++}
+diff -ruN a/src/shared/sound.test.ts b/src/shared/sound.test.ts
+--- a/src/shared/sound.test.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/shared/sound.test.ts	2026-12-07 00:07:00.346118702 +0530
+@@ -0,0 +1,85 @@
++import { describe, expect, it } from 'vitest';
++import {
++    CUES, CUE_IDS, DEFAULT_PREFS, MAX_VOICES, MUSIC_BARS, createGate, cueDuration, cueForEvent, cueForReaction, musicLoopSeconds, parsePrefs,
++} from './sound';
++import { EVENT_TEMPLATES } from './simulation/templates';
++import { EXPRESSIONS } from './types';
++
++describe('cue recipes', () => {
++    it('every cue makes some sound, is short, and stays in a safe range', () => {
++        for (const id of CUE_IDS) {
++            const c = CUES[id];
++            expect(c.notes.length + c.bursts.length, id).toBeGreaterThan(0);
++            expect(cueDuration(id), id).toBeLessThan(1.5);
++            for (const note of c.notes) {
++                expect(note.freq).toBeGreaterThan(40);
++                expect(note.freq).toBeLessThan(5000);
++                expect(note.gain).toBeGreaterThan(0);
++                expect(note.gain).toBeLessThanOrEqual(0.6);
++                if (note.to !== undefined) expect(note.to).toBeGreaterThan(0);
++            }
++            for (const burst of c.bursts) expect(burst.hi).toBeGreaterThan(burst.lo);
++        }
++    });
++});
++
++describe('which sound goes with what', () => {
++    it('every event type has a sound, and climax and chains override it', () => {
++        for (const t of Object.values(EVENT_TEMPLATES)) {
++            expect(cueForEvent(t.type, 0, false), t.id).not.toBeNull();
++        }
++        expect(cueForEvent('positive', 0, true)).toBe('climax');
++        expect(cueForEvent('positive', 3, false)).toBe('chain');
++        expect(cueForEvent(null, 0, false)).toBeNull();
++    });
++    it('reactions sound out for the feelings that matter', () => {
++        expect(cueForReaction('happy')).toBe('happy');
++        expect(cueForReaction('angry')).toBe('angry');
++        expect(cueForReaction('neutral')).toBeNull();
++        for (const e of EXPRESSIONS) { const c = cueForReaction(e); if (c) expect(CUES[c]).toBeDefined(); }
++    });
++});
++
++describe('overlap gate', () => {
++    it('stops the same cue repeating too fast', () => {
++        const g = createGate();
++        expect(g.allow('talk', 0)).toBe(true);
++        expect(g.allow('talk', 300)).toBe(false);
++        expect(g.allow('talk', 800)).toBe(true);
++    });
++    it('limits cues at once but never drops the big moments', () => {
++        const g = createGate();
++        const ids = ['laugh', 'food', 'conflict', 'gossip', 'robot'] as const;
++        const allowed = ids.filter((id, i) => g.allow(id, i * 10));
++        expect(allowed).toHaveLength(MAX_VOICES);
++        expect(g.allow('climax', 60)).toBe(true);
++        expect(g.allow('results', 70)).toBe(true);
++    });
++    it('frees a slot once a cue has finished', () => {
++        const g = createGate();
++        for (const [i, id] of (['laugh', 'food', 'conflict', 'gossip'] as const).entries()) g.allow(id, i * 10);
++        expect(g.allow('robot', 50)).toBe(false);
++        expect(g.allow('robot', 5000)).toBe(true);
++    });
++});
++
++describe('sound settings', () => {
++    it('reads stored settings and falls back to the defaults', () => {
++        expect(parsePrefs('{"sfx":false,"music":true}')).toEqual({ sfx: false, music: true });
++        expect(parsePrefs(null)).toEqual(DEFAULT_PREFS);
++        expect(parsePrefs('nonsense')).toEqual(DEFAULT_PREFS);
++        expect(parsePrefs('{"sfx":"no"}')).toEqual(DEFAULT_PREFS);
++    });
++});
++
++describe('music', () => {
++    it('loops a few bars of notes in a sensible range', () => {
++        expect(MUSIC_BARS.length).toBeGreaterThanOrEqual(4);
++        expect(musicLoopSeconds()).toBeGreaterThan(8);
++        for (const bar of MUSIC_BARS) {
++            expect(bar.chord.length).toBeGreaterThan(0);
++            expect(bar.melody).toHaveLength(4);
++            for (const f of [...bar.chord, ...bar.melody]) { expect(f).toBeGreaterThan(100); expect(f).toBeLessThan(1500); }
++        }
++    });
++});
+diff -ruN a/src/shared/sound.ts b/src/shared/sound.ts
+--- a/src/shared/sound.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/shared/sound.ts	2026-12-07 00:07:00.346137970 +0530
+@@ -0,0 +1,131 @@
++import type { Expression } from './types';
++import type { EventType } from './simulation/types';
++
++// Sound is built from small recipes so nothing needs to be downloaded, and so the design can be tested.
++export type Wave = 'sine' | 'triangle' | 'square' | 'sawtooth';
++export type Note = {
++    at: number;          // seconds after the cue starts
++    dur: number;
++    freq: number;
++    to?: number;         // slide to this frequency
++    wave: Wave;
++    gain: number;        // 0..1 before the master volume
++};
++export type Burst = { at: number; dur: number; gain: number; lo: number; hi: number }; // filtered noise
++export type Cue = { notes: Note[]; bursts: Burst[] };
++
++export const CUE_IDS = [
++    'button', 'select', 'seat', 'unseat', 'hint', 'serve',
++    'happy', 'angry', 'confused',
++    'laugh', 'food', 'conflict', 'gossip', 'robot', 'talk',
++    'chain', 'climax', 'results', 'perfect',
++] as const;
++export type CueId = (typeof CUE_IDS)[number];
++
++const n = (at: number, freq: number, dur: number, wave: Wave = 'sine', gain = 0.5, to?: number): Note =>
++    to === undefined ? { at, dur, freq, wave, gain } : { at, dur, freq, wave, gain, to };
++const b = (at: number, dur: number, gain: number, lo: number, hi: number): Burst => ({ at, dur, gain, lo, hi });
++
++export const CUES: Record<CueId, Cue> = {
++    button: { notes: [n(0, 520, 0.06, 'triangle', 0.25)], bursts: [] },
++    select: { notes: [n(0, 660, 0.07, 'sine', 0.3), n(0.05, 880, 0.08, 'sine', 0.25)], bursts: [] },
++    seat: { notes: [n(0, 180, 0.12, 'sine', 0.55, 110)], bursts: [b(0, 0.05, 0.2, 300, 1200)] },
++    unseat: { notes: [n(0, 300, 0.1, 'triangle', 0.3, 200)], bursts: [] },
++    hint: { notes: [n(0, 784, 0.1, 'sine', 0.3), n(0.09, 1047, 0.18, 'sine', 0.3)], bursts: [] },
++    serve: { notes: [n(0, 880, 0.5, 'sine', 0.35), n(0, 1318, 0.5, 'sine', 0.15)], bursts: [] }, // a glass being tapped
++    happy: { notes: [n(0, 523, 0.1, 'triangle', 0.3), n(0.08, 659, 0.12, 'triangle', 0.3)], bursts: [] },
++    angry: { notes: [n(0, 150, 0.22, 'sawtooth', 0.28, 95)], bursts: [] },
++    confused: { notes: [n(0, 392, 0.14, 'triangle', 0.28, 330), n(0.14, 392, 0.14, 'triangle', 0.25, 311)], bursts: [] },
++    laugh: { notes: [n(0, 587, 0.07, 'triangle', 0.3), n(0.08, 698, 0.07, 'triangle', 0.3), n(0.16, 880, 0.12, 'triangle', 0.3)], bursts: [] },
++    food: { notes: [n(0, 220, 0.18, 'sine', 0.4, 90)], bursts: [b(0, 0.14, 0.35, 200, 2500)] }, // splat
++    conflict: { notes: [n(0, 110, 0.3, 'square', 0.22, 70), n(0.02, 117, 0.3, 'square', 0.18, 74)], bursts: [b(0, 0.08, 0.25, 400, 3000)] },
++    gossip: { notes: [n(0, 1175, 0.06, 'sine', 0.2), n(0.07, 1397, 0.06, 'sine', 0.2), n(0.14, 1175, 0.08, 'sine', 0.2)], bursts: [] },
++    robot: { notes: [n(0, 440, 0.06, 'square', 0.18), n(0.08, 330, 0.06, 'square', 0.18), n(0.16, 494, 0.08, 'square', 0.18)], bursts: [] },
++    talk: { notes: [n(0, 300, 0.05, 'sine', 0.14, 340)], bursts: [] },
++    chain: { notes: [n(0, 330, 0.12, 'triangle', 0.3, 440), n(0.1, 440, 0.12, 'triangle', 0.3, 587), n(0.2, 587, 0.16, 'triangle', 0.3, 784)], bursts: [] },
++    climax: {
++        notes: [n(0, 98, 0.9, 'sawtooth', 0.35, 55), n(0.05, 147, 0.8, 'square', 0.18, 73), n(0.3, 880, 0.3, 'triangle', 0.2, 220)],
++        bursts: [b(0, 0.35, 0.5, 150, 4000), b(0.35, 0.4, 0.25, 200, 2000)],
++    },
++    results: { notes: [n(0, 523, 0.14, 'triangle', 0.3), n(0.14, 659, 0.14, 'triangle', 0.3), n(0.28, 784, 0.3, 'triangle', 0.3)], bursts: [] },
++    perfect: {
++        notes: [n(0, 523, 0.12, 'triangle', 0.3), n(0.1, 659, 0.12, 'triangle', 0.3), n(0.2, 784, 0.12, 'triangle', 0.3), n(0.3, 1047, 0.5, 'triangle', 0.35), n(0.3, 1319, 0.5, 'sine', 0.15)],
++        bursts: [],
++    },
++};
++
++export const cueDuration = (id: CueId): number => {
++    const c = CUES[id];
++    return Math.max(0, ...c.notes.map((x) => x.at + x.dur), ...c.bursts.map((x) => x.at + x.dur));
++};
++
++export const cueForReaction = (e: Expression): CueId | null =>
++    e === 'happy' ? 'happy' : e === 'angry' ? 'angry' : e === 'confused' || e === 'surprised' ? 'confused' : null;
++
++// Which sound goes with a dinner event. Climax and long chains override the event's own type.
++export function cueForEvent(type: EventType | null, chainStep: number, climax: boolean): CueId | null {
++    if (climax) return 'climax';
++    if (chainStep >= 3) return 'chain';
++    switch (type) {
++        case 'positive': return 'laugh';
++        case 'food': return 'food';
++        case 'conflict': return 'conflict';
++        case 'gossip': return 'gossip';
++        case 'robot': return 'robot';
++        case 'conversation': return 'talk';
++        case 'climax': return 'climax';
++        default: return null;
++    }
++}
++
++// Keeps a busy moment from turning into noise: a limit on cues at once, and a gap before the same cue repeats.
++export const MAX_VOICES = 4;
++export const MIN_GAP_MS: Partial<Record<CueId, number>> = { talk: 700, happy: 250, angry: 250, confused: 250, button: 80, select: 80 };
++const DEFAULT_GAP_MS = 120;
++const NEVER_DROPPED: readonly CueId[] = ['climax', 'results', 'perfect', 'serve'];
++
++export type Gate = { allow: (id: CueId, nowMs: number) => boolean };
++
++export function createGate(): Gate {
++    const lastAt = new Map<CueId, number>();
++    const endsAt: number[] = [];
++    return {
++        allow(id, nowMs) {
++            const last = lastAt.get(id);
++            if (last !== undefined && nowMs - last < (MIN_GAP_MS[id] ?? DEFAULT_GAP_MS)) return false;
++            while (endsAt.length && endsAt[0]! <= nowMs) endsAt.shift();
++            if (endsAt.length >= MAX_VOICES && !NEVER_DROPPED.includes(id)) return false;
++            lastAt.set(id, nowMs);
++            endsAt.push(nowMs + cueDuration(id) * 1000);
++            endsAt.sort((x, y) => x - y);
++            return true;
++        },
++    };
++}
++
++export type SoundPrefs = { sfx: boolean; music: boolean };
++export const DEFAULT_PREFS: SoundPrefs = { sfx: true, music: true };
++
++// Stored text → prefs. Anything unreadable gives the defaults.
++export function parsePrefs(raw: string | null): SoundPrefs {
++    if (!raw) return DEFAULT_PREFS;
++    try {
++        const v: unknown = JSON.parse(raw);
++        if (typeof v === 'object' && v !== null && 'sfx' in v && 'music' in v && typeof v.sfx === 'boolean' && typeof v.music === 'boolean') {
++            return { sfx: v.sfx, music: v.music };
++        }
++    } catch {
++        // fall through
++    }
++    return DEFAULT_PREFS;
++}
++
++// A calm looping tune: a slow chord progression with a soft melody. Each bar is [chord notes, melody notes].
++export const MUSIC_BEAT = 0.55;        // seconds per beat
++export const MUSIC_BARS: readonly { chord: readonly number[]; melody: readonly number[] }[] = [
++    { chord: [196.0, 246.94, 293.66], melody: [587.33, 659.25, 783.99, 659.25] },   // G
++    { chord: [220.0, 261.63, 329.63], melody: [659.25, 783.99, 880.0, 783.99] },    // Am
++    { chord: [174.61, 220.0, 261.63], melody: [698.46, 659.25, 587.33, 523.25] },   // F
++    { chord: [196.0, 246.94, 293.66], melody: [587.33, 523.25, 493.88, 587.33] },   // G
++];
++export const musicLoopSeconds = (): number => MUSIC_BARS.length * 4 * MUSIC_BEAT;

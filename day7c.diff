@@ -1,0 +1,1199 @@
+diff -ruN base8/src/client/components/ActionPanel.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/ActionPanel.tsx
+--- a/src/client/components/ActionPanel.tsx	2026-12-08 03:20:00.214909662 +0530
++++ b/src/client/components/ActionPanel.tsx	2026-12-08 03:24:22.684230780 +0530
+@@ -1,5 +1,6 @@
+ import type { SeatingStatus } from '../../shared/status';
+ 
++// The bar at the bottom of the screen. During a replay it shows the replay controls instead.
+ export function ActionPanel({
+     status,
+     onServe,
+@@ -8,6 +9,8 @@
+     hintsLeft,
+     canHint,
+     attemptsLeft = 3,
++    replay,
++    results,
+ }: {
+     status: SeatingStatus;
+     onServe: () => void;
+@@ -16,19 +19,31 @@
+     hintsLeft: number;
+     canHint: boolean;
+     attemptsLeft?: number;
++    replay?: { paused: boolean; onPause: () => void; onRestart: () => void; onExit: () => void } | undefined;
++    results?: { score: number; onOpen: () => void } | undefined;
+ }) {
++    if (replay) {
++        return (
++            <div className="dock" role="group" aria-label="Replay controls" style={{ color: 'var(--ink)' }}>
++                <div className="dock-row">
++                    <button className="dpd-btn" onClick={replay.onPause}>{replay.paused ? 'Resume' : 'Pause'}</button>
++                    <button className="dpd-btn" onClick={replay.onRestart}>Restart</button>
++                    <button className="dpd-btn" onClick={replay.onExit}>Exit replay</button>
++                </div>
++            </div>
++        );
++    }
+     return (
+-        <div
+-            className="w-full max-w-[360px] flex flex-col items-center gap-3"
+-            style={{ color: 'var(--ink)' }}
+-        >
+-            <div className="flex gap-3">
+-                <button className="dpd-btn" onClick={onReset}>
+-                    Reset
+-                </button>
+-                <button className="dpd-btn" disabled={!canHint} onClick={onHint}>
+-                    Hint ({hintsLeft})
+-                </button>
++        <div className="dock" style={{ color: 'var(--ink)' }}>
++            <div className={`status-msg status-${attemptsLeft === 0 ? 'invalid' : status.state}`} role="status" aria-live="polite">
++                {attemptsLeft === 0 ? 'No servings left today.' : status.message}
++                {results && (
++                    <button className="dock-link" onClick={results.onOpen}> · 📋 View results ({results.score})</button>
++                )}
++            </div>
++            <div className="dock-row">
++                <button className="dpd-btn" onClick={onReset}>Reset</button>
++                <button className="dpd-btn" disabled={!canHint} onClick={onHint}>Hint ({hintsLeft})</button>
+                 <button
+                     className={`dpd-btn${status.canServe && attemptsLeft > 0 ? ' serve-ready' : ''}`}
+                     disabled={!status.canServe || attemptsLeft === 0}
+@@ -37,15 +52,9 @@
+                     Serve
+                 </button>
+             </div>
+-
+-            <div className={`status-msg status-${attemptsLeft === 0 ? 'invalid' : status.state}`} role="status" aria-live="polite">
+-                {attemptsLeft === 0 ? 'No attempts left.' : status.message}
+-            </div>
+-
+-            <div className="text-xs">
+-                Attempts left: {'●'.repeat(attemptsLeft)}
+-                {'○'.repeat(3 - attemptsLeft)}
++            <div className="text-xs text-center" aria-label={`${attemptsLeft} of 3 servings left`}>
++                Servings left: {'●'.repeat(attemptsLeft)}{'○'.repeat(3 - attemptsLeft)}
+             </div>
+         </div>
+     );
+-}
+\ No newline at end of file
++}
+diff -ruN base8/src/client/components/DraggableGuest.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/DraggableGuest.tsx
+--- a/src/client/components/DraggableGuest.tsx	2026-12-08 03:20:00.214970929 +0530
++++ b/src/client/components/DraggableGuest.tsx	2026-12-08 03:23:01.675425290 +0530
+@@ -1,6 +1,6 @@
+ import { useDraggable } from '@dnd-kit/core';
+ import type { Guest } from '../../shared/types';
+-import { Face } from './Face';
++import { Portrait } from './Portrait';
+ 
+ export function DraggableGuest({
+     guest,
+@@ -27,7 +27,7 @@
+                     : undefined,
+             }}
+         >
+-            <Face expression={guest.defaultExpression} skin={guest.skin} size={56} />
++            <Portrait guestId={guest.id} expression={guest.defaultExpression} skin={guest.skin} size={52} />
+             {guest.name}
+         </button>
+     );
+diff -ruN base8/src/client/components/GameScreen.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/GameScreen.tsx
+--- a/src/client/components/GameScreen.tsx	2026-12-08 03:20:00.214445386 +0530
++++ b/src/client/components/GameScreen.tsx	2026-12-08 09:14:39.998858994 +0530
+@@ -35,6 +35,8 @@
+ import { EMPTY_COMMUNITY, EMPTY_PROGRESS, EMPTY_STATS, parseSeating, type Board, type CommunityStats, type PlayerStats } from '../../shared/progress';
+ import { dailyId } from '../../shared/daily';
+ import { ResultsPanel } from './ResultsPanel';
++import { InfoSheet } from './InfoSheet';
++import { GuestMini } from './GuestMini';
+ import { Intro } from './Intro';
+ import { DailyComplete } from './DailyComplete';
+ import { dayStatus } from '../../shared/entry';
+@@ -88,6 +90,8 @@
+     const [results, setResults] = useState<DinnerResults | null>(restored?.results ?? null);
+     const [intro, setIntro] = useState(saved.servings.length === 0);
+     const [resultsOpen, setResultsOpen] = useState(true);
++    const [infoOpen, setInfoOpen] = useState(false);
++    const [profileOpen, setProfileOpen] = useState(false);
+     const [shared, setShared] = useState(init?.shared ?? false);
+     const sound = useSound();
+     const [history, setHistory] = useState<ServingRecord[]>(() =>
+@@ -185,7 +189,7 @@
+     const propsView =
+         playing && frame
+             ? {
+-                plates: seating.flatMap((id, i) => (id ? [i] : [])),
++                plates: [] as number[],
+                 event: (() => {
+                     const kind = activeEvent ? propFor(activeEvent.templateId) : null;
+                     const first = activeEvent?.guestIds[0];
+@@ -360,91 +364,96 @@
+     const day = dayStatus(history);
+     if (intro) return <Intro title={title} challengeId={challengeId} guests={GUESTS} onStart={() => setIntro(false)} />;
+ 
++    const slotGuest = !!selectedGuest;
++    const exhausted = attemptsUsed >= MAX_SERVINGS && !playing;
++
+     return (
+-        <div
+-            ref={topRef}
+-            style={{ background: 'var(--bg)' }}
+-            className="min-h-screen p-3 flex flex-col items-center gap-3"
+-        >
++        <div ref={topRef} className="shell">
+             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+-                <Header onHelp={restartTutorial} sfxOn={sound.prefs.sfx} musicOn={sound.prefs.music} onToggleSfx={sound.toggleSfx} onToggleMusic={sound.toggleMusic} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
++                <Header onHelp={restartTutorial} onInfo={() => setInfoOpen(true)} sfxOn={sound.prefs.sfx} musicOn={sound.prefs.music} onToggleSfx={sound.toggleSfx} onToggleMusic={sound.toggleMusic} title={title} challengeId={challengeId} />
+ 
+-                {tut && (
+-                    <TutorialCard
+-                        step={tut}
+-                        onNext={() => tutorial('next')}
+-                        onDone={() => tutorial('done')}
+-                        onSkip={() => {
+-                            setTut(null);
+-                            markTutorialSeen();
++                <main className="stage">
++                    <div className="table-area">
++                    <Table
++                        seats={seats}
++                        selected={selectedSeat}
++                        relationships={rels}
++                        activeRel={activeRelObj ? activeKey : null}
++                        onRelHover={setHoverRel}
++                        onRelSelect={(k) => {
++                            setSelectedRel((p) => (p === k ? null : k));
++                            tutorial('web');
+                         }}
++                        onSeatClick={onSeatClick}
++                        moods={moods}
++                        reactions={active}
++                        simFaces={simFaces}
++                        lit={lit}
++                        bubbles={bubbles}
++                        anims={anims}
++                        camera={camera}
++                        moment={moment}
++                        flashKeys={flashKeys}
++                        props={propsView}
+                     />
+-                )}
++                    </div>
+ 
+-                <Table
+-                    seats={seats}
+-                    selected={selectedSeat}
+-                    relationships={rels}
+-                    activeRel={activeRelObj ? activeKey : null}
+-                    onRelHover={setHoverRel}
+-                    onRelSelect={(k) => {
+-                        setSelectedRel((p) => (p === k ? null : k));
+-                        tutorial('web');
+-                    }}
+-                    onSeatClick={onSeatClick}
+-                    moods={moods}
+-                    reactions={active}
+-                    simFaces={simFaces}
+-                    lit={lit}
+-                    bubbles={bubbles}
+-                    anims={anims}
+-                    camera={camera}
+-                    moment={moment}
+-                    flashKeys={flashKeys}
+-                    props={propsView}
+-                />
+-                <RelationshipLegend />
+-                <RelationshipNote rel={activeRelObj} guests={GUESTS} />
+-                <FeedbackLine text={feedback} />
+-                {playing && replaying && (
+-                    <div className="flex gap-2" role="group" aria-label="Replay controls">
+-                        <button className="dpd-btn" onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
+-                        <button className="dpd-btn" onClick={restart}>Restart</button>
+-                        <button className="dpd-btn" onClick={skip}>Exit replay</button>
++                    <div className="slot">
++                        {tut ? (
++                            <TutorialCard
++                                step={tut}
++                                onNext={() => tutorial('next')}
++                                onDone={() => tutorial('done')}
++                                onSkip={() => {
++                                    setTut(null);
++                                    markTutorialSeen();
++                                }}
++                            />
++                        ) : slotGuest ? (
++                            <GuestMini
++                                key={selectedGuest.id}
++                                guest={selectedGuest}
++                                mood={moods[selectedGuest.id]}
++                                reaction={active[selectedGuest.id]?.line}
++                                onMore={() => setProfileOpen(true)}
++                                onClose={clearSelection}
++                            />
++                        ) : activeRelObj ? (
++                            <RelationshipNote rel={activeRelObj} guests={GUESTS} />
++                        ) : exhausted ? (
++                            <DailyComplete best={day.best} stats={stats} board={board} username={username} />
++                        ) : (
++                            <>
++                                <FeedbackLine text={notice ?? feedback} />
++                                <RelationshipLegend />
++                            </>
++                        )}
+                     </div>
+-                )}
+ 
+-                <Tray>
+-                    {unseated.map((g) => (
+-                        <DraggableGuest
+-                            key={g.id}
+-                            guest={g}
+-                            selected={selectedId === g.id}
+-                            onClick={() => onGuestClick(g.id)}
+-                        />
+-                    ))}
+-                </Tray>
+-                <GuestPanel
+-                    key={selectedGuest?.id ?? 'none'}
+-                    guest={selectedGuest}
+-                    guests={GUESTS}
+-                    discovered={discovered}
+-                    secretRevealed={selectedGuest ? revealed.includes(selectedGuest.id) : false}
+-                    onClose={clearSelection}
+-                    mood={selectedGuest ? moods[selectedGuest.id] : undefined}
+-                    reaction={selectedGuest ? active[selectedGuest.id]?.line : undefined}
+-                />
++                    <Tray empty={unseated.length === 0}>
++                        {unseated.map((g) => (
++                            <DraggableGuest
++                                key={g.id}
++                                guest={g}
++                                selected={selectedId === g.id}
++                                onClick={() => onGuestClick(g.id)}
++                            />
++                        ))}
++                    </Tray>
++                </main>
+ 
+-                <HintPanel
+-                    hints={hintLog}
+-                    known={discovered.length}
+-                    total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
++                <ActionPanel
++                    status={{ ...status, canServe: status.canServe && !busy }}
++                    onReset={reset}
++                    onHint={giveHint}
++                    hintsLeft={MAX_HINTS - hintsUsed}
++                    canHint={nextHint(discovered, hintsUsed, GUESTS) !== null}
++                    onServe={() => void serve()}
++                    attemptsLeft={3 - attemptsUsed}
++                    replay={playing && replaying ? { paused, onPause: togglePause, onRestart: restart, onExit: skip } : undefined}
++                    results={results && !playing && !resultsOpen ? { score: results.score.total, onOpen: () => setResultsOpen(true) } : undefined}
+                 />
+-                {results && !playing && !resultsOpen && (
+-                    <button className="dpd-btn" onClick={() => setResultsOpen(true)}>
+-                        View results · {results.score.total} / 1000
+-                    </button>
+-                )}
++
+                 {results && !playing && resultsOpen && (
+                     <ResultsPanel
+                         onClose={() => setResultsOpen(false)}
+@@ -464,21 +473,34 @@
+                         onRetry={() => { setResults(null); setResultsOpen(true); }}
+                     />
+                 )}
+-                {notice && <div role="status" className="text-sm text-center max-w-[360px]" style={{ color: 'var(--burgundy)' }}>{notice}</div>}
+-                {attemptsUsed >= MAX_SERVINGS && !playing && (
+-                    <DailyComplete best={day.best} stats={stats} board={board} username={username} />
++
++                {profileOpen && selectedGuest && (
++                    <InfoSheet title={selectedGuest.name} onClose={() => setProfileOpen(false)}>
++                        <GuestPanel
++                            guest={selectedGuest}
++                            guests={GUESTS}
++                            discovered={discovered}
++                            secretRevealed={revealed.includes(selectedGuest.id)}
++                            mood={moods[selectedGuest.id]}
++                            reaction={active[selectedGuest.id]?.line}
++                        />
++                    </InfoSheet>
++                )}
++
++                {infoOpen && (
++                    <InfoSheet onClose={() => setInfoOpen(false)}>
++                        <HintPanel
++                            hints={hintLog}
++                            known={discovered.length}
++                            total={GUESTS.reduce((n, g) => n + g.rules.length, 0)}
++                        />
++                        {attemptsUsed >= MAX_SERVINGS && (
++                            <DailyComplete best={day.best} stats={stats} board={board} username={username} />
++                        )}
++                        <StatsPanel stats={stats} community={community} board={board} username={username} />
++                    </InfoSheet>
+                 )}
+-                <StatsPanel stats={stats} community={community} board={board} username={username} />
+-                <ActionPanel
+-                    status={{ ...status, canServe: status.canServe && !busy }}
+-                    onReset={reset}
+-                    onHint={giveHint}
+-                    hintsLeft={MAX_HINTS - hintsUsed}
+-                    canHint={nextHint(discovered, hintsUsed, GUESTS) !== null}
+-                    onServe={() => void serve()}
+-                    attemptsLeft={3 - attemptsUsed}
+-                />
+             </DndContext>
+         </div>
+     );
+-}
+\ No newline at end of file
++}
+diff -ruN base8/src/client/components/GuestMini.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/GuestMini.tsx
+--- a/src/client/components/GuestMini.tsx	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/components/GuestMini.tsx	2026-12-08 09:11:52.365095289 +0530
+@@ -0,0 +1,30 @@
++import type { Guest } from '../../shared/types';
++import { Portrait } from './Portrait';
++import { moodColor } from '../moodColor';
++import { moodBand, moodExpression } from '../../shared/mood';
++
++// A short card for the selected guest. The full profile (rules, links, secret) opens in a sheet.
++export function GuestMini({ guest, mood, reaction, onMore, onClose }: { guest: Guest; mood: number | undefined; reaction?: string | undefined; onMore: () => void; onClose: () => void }) {
++    const m = mood ?? guest.startMood;
++    return (
++        <section className="dpd-card guest-mini" style={{ color: 'var(--ink)' }} aria-label={`${guest.name}, ${guest.archetype}`}>
++            <Portrait guestId={guest.id} expression={moodExpression(m, guest.defaultExpression)} skin={guest.skin} size={46} />
++            <div className="guest-mini-body">
++                <div className="flex justify-between items-start gap-2">
++                    <div>
++                        <b style={{ fontFamily: 'var(--font-display)' }}>{guest.name}</b> <i className="text-xs">· {guest.archetype}</i>
++                    </div>
++                    <button className="underline text-xs cursor-pointer" onClick={onClose} aria-label="Close details">Close</button>
++                </div>
++                <div className="text-xs guest-mini-bio">{reaction ? `“${reaction}”` : guest.bio}</div>
++                <div className="flex items-center gap-2">
++                    <span className="mood-bar" style={{ width: 70, margin: 0 }} aria-label={`${moodBand(m).label}, ${m}`}>
++                        <span className="mood-fill" style={{ width: `${m}%`, background: moodColor(m) }} />
++                    </span>
++                    {guest.traits.map((t) => <span key={t} className="trait-chip">{t}</span>)}
++                    <button className="underline text-xs cursor-pointer ml-auto" onClick={onMore}>Full profile</button>
++                </div>
++            </div>
++        </section>
++    );
++}
+diff -ruN base8/src/client/components/GuestPanel.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/GuestPanel.tsx
+--- a/src/client/components/GuestPanel.tsx	2026-12-08 03:20:00.215081023 +0530
++++ b/src/client/components/GuestPanel.tsx	2026-12-08 03:23:01.675545874 +0530
+@@ -1,5 +1,5 @@
+ import type { Guest } from '../../shared/types';
+-import { Face } from './Face';
++import { Portrait } from './Portrait';
+ import { moodColor } from '../moodColor';
+ import { GUESTS } from '../../shared/data/guests';
+ import { REL_STYLE, visibleRelationships } from '../../shared/relationships';
+@@ -48,7 +48,7 @@
+                             ×
+                         </button>
+                     )}
+-                    <Face expression={moodExpression(m, guest.defaultExpression)} skin={guest.skin} size={64} />
++                    <Portrait guestId={guest.id} expression={moodExpression(m, guest.defaultExpression)} skin={guest.skin} size={64} />
+                     <div className="flex-1">
+                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+                             {guest.name}
+diff -ruN base8/src/client/components/Header.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/Header.tsx
+--- a/src/client/components/Header.tsx	2026-12-08 03:20:00.214495312 +0530
++++ b/src/client/components/Header.tsx	2026-12-08 09:14:39.997311154 +0530
+@@ -2,8 +2,8 @@
+     title = 'The Wedding From Hell',
+     theme = 'Daily dinner',
+     challengeId = '',
+-    servingsLeft = 3,
+     onHelp,
++    onInfo,
+     sfxOn = true,
+     musicOn = true,
+     onToggleSfx,
+@@ -12,18 +12,18 @@
+     title?: string;
+     theme?: string;
+     challengeId?: string;
+-    servingsLeft?: number;
+     onHelp?: () => void;
++    onInfo?: () => void;
+     sfxOn?: boolean;
+     musicOn?: boolean;
+     onToggleSfx?: () => void;
+     onToggleMusic?: () => void;
+ }) {
+     return (
+-        <div className="w-full max-w-[360px] flex flex-col items-center gap-1">
++        <div className="game-header">
+             <h1
+                 style={{ fontFamily: 'var(--font-display)', color: 'var(--ink)' }}
+-                className="text-2xl font-bold text-center"
++                className="text-xl font-bold text-center leading-tight"
+             >
+                 {title}
+             </h1>
+@@ -34,8 +34,10 @@
+                 <span>
+                     {theme} · {challengeId}
+                 </span>
+-                <span>Servings left: {servingsLeft}/3</span>
+                 <span className="flex gap-2">
++                    <button aria-label="Hints and stats" className="cursor-pointer" onClick={onInfo}>
++                        📊
++                    </button>
+                     <button aria-label="Help" className="cursor-pointer" onClick={onHelp}>
+                         ❓
+                     </button>
+diff -ruN base8/src/client/components/InfoSheet.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/InfoSheet.tsx
+--- a/src/client/components/InfoSheet.tsx	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/components/InfoSheet.tsx	2026-12-08 09:11:52.378197672 +0530
+@@ -0,0 +1,18 @@
++import { useEffect, useRef, type ReactNode } from 'react';
++
++// Hints, streak, leaderboard and community numbers live here, one tap away, so the table stays on screen.
++export function InfoSheet({ onClose, title = 'Hints and stats', children }: { onClose: () => void; title?: string; children: ReactNode }) {
++    const ref = useRef<HTMLHeadingElement>(null);
++    useEffect(() => {
++        ref.current?.focus();
++    }, []);
++    return (
++        <div className="results-backdrop" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
++            <section className="results-sheet dpd-card" role="dialog" aria-modal="true" aria-labelledby="info-title" style={{ color: 'var(--ink)' }}>
++                <button className="results-close" onClick={onClose} aria-label="Close">✕</button>
++                <h2 id="info-title" ref={ref} tabIndex={-1} className="results-title" style={{ textAlign: 'center', fontSize: 22 }}>{title}</h2>
++                {children}
++            </section>
++        </div>
++    );
++}
+diff -ruN base8/src/client/components/Portrait.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/Portrait.tsx
+--- a/src/client/components/Portrait.tsx	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/components/Portrait.tsx	2026-12-08 03:22:28.171638548 +0530
+@@ -0,0 +1,282 @@
++import { useId } from 'react';
++import { lookFor, shade, type Look } from '../../shared/looks';
++import type { Expression } from '../../shared/types';
++
++const INK = '#2b1d16';
++const stroke = { stroke: INK, strokeWidth: 2.4, strokeLinejoin: 'round', strokeLinecap: 'round' } as const;
++const thin = { stroke: INK, strokeWidth: 2.2, strokeLinecap: 'round', fill: 'none' } as const;
++
++function Torso({ look, skin }: { look: Look; skin: string }) {
++    const { outfit, outfit2, top } = look;
++    return (
++        <g>
++            <path d="M4 112 C4 94 18 86 36 83 L64 83 C82 86 96 94 96 112 Z" fill={outfit} {...stroke} />
++            {top === 'suit' && (
++                <>
++                    <path d="M40 83 L60 83 L50 106 Z" fill={outfit2} {...stroke} />
++                    <path d="M40 83 L30 100 L46 92 Z" fill={shade(outfit, -0.2)} {...stroke} />
++                    <path d="M60 83 L70 100 L54 92 Z" fill={shade(outfit, -0.2)} {...stroke} />
++                </>
++            )}
++            {top === 'vest' && (
++                <>
++                    <path d="M38 83 L62 83 L50 112 Z" fill={outfit2} {...stroke} />
++                    <circle cx="50" cy="98" r="1.6" fill={INK} />
++                    <circle cx="50" cy="106" r="1.6" fill={INK} />
++                </>
++            )}
++            {top === 'dress' && (
++                <>
++                    <path d="M34 83 Q50 100 66 83" fill={skin} {...stroke} />
++                    <path d="M30 86 Q50 106 70 86" fill="none" stroke={outfit2} strokeWidth="3" strokeLinecap="round" />
++                </>
++            )}
++            {top === 'tee' && <path d="M38 83 Q50 96 62 83" fill={skin} {...stroke} />}
++            {top === 'jacket' && (
++                <>
++                    <path d="M40 83 L50 112 L30 112 L26 92 Z" fill={shade(outfit, 0.12)} {...stroke} />
++                    <path d="M60 83 L50 112 L70 112 L74 92 Z" fill={shade(outfit, 0.12)} {...stroke} />
++                    <path d="M40 83 Q50 92 60 83" fill={skin} {...stroke} />
++                </>
++            )}
++            {top === 'robot' && (
++                <>
++                    <rect x="34" y="94" width="32" height="15" rx="3" fill={outfit2} {...stroke} />
++                    <circle cx="42" cy="101" r="2.4" fill="#e0524b" />
++                    <circle cx="50" cy="101" r="2.4" fill="#f2c14e" />
++                    <circle cx="58" cy="101" r="2.4" fill="#5fae6a" />
++                </>
++            )}
++        </g>
++    );
++}
++
++function Hair({ look, back }: { look: Look; back: boolean }) {
++    const c = look.hair;
++    const hi = shade(c, 0.25);
++    switch (look.hairStyle) {
++        case 'bun':
++            return back ? (
++                <circle cx="50" cy="9" r="10" fill={c} {...stroke} />
++            ) : (
++                <>
++                    <path d="M20 46 C16 20 34 12 50 12 C66 12 84 20 80 46 C76 32 64 25 50 25 C36 25 24 32 20 46 Z" fill={c} {...stroke} />
++                    <path d="M34 20 Q50 14 66 20" fill="none" stroke={hi} strokeWidth="2.4" strokeLinecap="round" />
++                </>
++            );
++        case 'slick':
++            return back ? null : (
++                <>
++                    <path d="M20 44 C18 18 36 11 52 11 C68 11 82 20 80 44 C74 30 62 25 46 27 C34 28 26 34 20 44 Z" fill={c} {...stroke} />
++                    <path d="M36 19 Q54 13 70 20" fill="none" stroke={hi} strokeWidth="2.4" strokeLinecap="round" />
++                </>
++            );
++        case 'bowl':
++            return back ? null : (
++                <>
++                    <path d="M19 52 C13 16 36 8 50 8 C64 8 87 16 81 52 L73 46 C72 33 64 30 50 30 C36 30 28 33 27 46 Z" fill={c} {...stroke} />
++                    <path d="M32 16 Q50 9 68 16" fill="none" stroke={hi} strokeWidth="2.4" strokeLinecap="round" />
++                </>
++            );
++        case 'messy':
++            return back ? null : (
++                <>
++                    <path d="M20 44 C16 22 30 12 42 11 L40 3 L48 9 L52 1 L58 9 L66 4 L66 12 C78 16 84 28 80 44 C74 32 64 26 50 26 C36 26 26 32 20 44 Z" fill={c} {...stroke} />
++                    <path d="M34 19 Q50 13 66 19" fill="none" stroke={hi} strokeWidth="2.4" strokeLinecap="round" />
++                </>
++            );
++        case 'curly':
++            return back ? null : (
++                <>
++                    {[26, 36, 46, 56, 66, 76].map((x, i) => (
++                        <circle key={x} cx={x} cy={i === 0 || i === 5 ? 24 : 15} r={i === 0 || i === 5 ? 8 : 9} fill={c} {...stroke} />
++                    ))}
++                    <path d="M21 46 C18 28 30 24 50 24 C70 24 82 28 79 46 C74 34 64 30 50 30 C36 30 26 34 21 46 Z" fill={c} {...stroke} />
++                </>
++            );
++        default:
++            return null;
++    }
++}
++
++function Eyes({ e }: { e: Expression }) {
++    if (e === 'happy') {
++        return (
++            <>
++                <path d="M31 47 Q38 38 45 47" {...thin} strokeWidth={2.8} />
++                <path d="M55 47 Q62 38 69 47" {...thin} strokeWidth={2.8} />
++            </>
++        );
++    }
++    const ry = e === 'surprised' ? 8.5 : e === 'angry' ? 5 : e === 'embarrassed' ? 5.5 : 7;
++    const pr = e === 'surprised' ? 2.2 : 3.1;
++    const dx = e === 'embarrassed' ? -2.4 : e === 'confused' ? 1.8 : 0;
++    const dyR = e === 'confused' ? -1.5 : 0;
++    return (
++        <>
++            <ellipse cx="38" cy="47" rx="6.8" ry={ry} fill="#fffdf7" stroke={INK} strokeWidth="2" />
++            <ellipse cx="62" cy="47" rx="6.8" ry={e === 'confused' ? 8.6 : ry} fill="#fffdf7" stroke={INK} strokeWidth="2" />
++            <circle cx={38 + dx} cy="48" r={pr} fill={INK} />
++            <circle cx={62 + dx} cy={48 + dyR} r={pr} fill={INK} />
++            <circle cx={37 + dx} cy="46.5" r="1" fill="#fff" />
++            <circle cx={61 + dx} cy={46.5 + dyR} r="1" fill="#fff" />
++        </>
++    );
++}
++
++function Brows({ e }: { e: Expression }) {
++    const p = { ...thin, strokeWidth: 3 };
++    switch (e) {
++        case 'angry':
++            return (<><path d="M28 33 L46 40" {...p} /><path d="M72 33 L54 40" {...p} /></>);
++        case 'confused':
++            return (<><path d="M30 38 L46 38" {...p} /><path d="M54 33 Q63 27 71 35" {...p} /></>);
++        case 'surprised':
++            return (<><path d="M30 31 Q38 24 46 31" {...p} /><path d="M54 31 Q62 24 70 31" {...p} /></>);
++        case 'embarrassed':
++            return (<><path d="M30 38 L46 33" {...p} /><path d="M70 38 L54 33" {...p} /></>);
++        case 'happy':
++            return (<><path d="M30 35 Q38 30 46 35" {...p} /><path d="M54 35 Q62 30 70 35" {...p} /></>);
++        default:
++            return (<><path d="M30 36 Q38 33 46 36" {...p} /><path d="M54 36 Q62 33 70 36" {...p} /></>);
++    }
++}
++
++function Mouth({ e, y = 69 }: { e: Expression; y?: number }) {
++    switch (e) {
++        case 'happy':
++            return (<><path d={`M37 ${y - 1} Q50 ${y + 14} 63 ${y - 1} Z`} fill="#fffdf7" {...stroke} strokeWidth={2.2} /><path d={`M42 ${y + 5} Q50 ${y + 9} 58 ${y + 5}`} {...thin} stroke="#c0505a" strokeWidth={2} /></>);
++        case 'angry':
++            return <path d={`M38 ${y + 5} Q50 ${y - 5} 62 ${y + 5}`} {...thin} strokeWidth={2.8} />;
++        case 'confused':
++            return <path d={`M38 ${y + 2} Q44 ${y - 3} 50 ${y + 2} T62 ${y + 2}`} {...thin} strokeWidth={2.8} />;
++        case 'surprised':
++            return <ellipse cx="50" cy={y + 3} rx="5.5" ry="7.5" fill="#5a1f2a" {...stroke} strokeWidth={2.2} />;
++        case 'embarrassed':
++            return <path d={`M41 ${y + 2} Q45.5 ${y - 2} 50 ${y + 2} Q54.5 ${y + 6} 59 ${y + 2}`} {...thin} strokeWidth={2.6} />;
++        default:
++            return <path d={`M41 ${y + 1} Q50 ${y + 5} 59 ${y + 1}`} {...thin} strokeWidth={2.6} />;
++    }
++}
++
++function Extras({ look, skin }: { look: Look; skin: string }) {
++    const has = (a: Look['accessories'][number]) => look.accessories.includes(a);
++    return (
++        <>
++            {has('earrings') && (
++                <>
++                    <circle cx="21" cy="58" r="2.6" fill="#e9c46a" {...stroke} strokeWidth={1.6} />
++                    <circle cx="79" cy="58" r="2.6" fill="#e9c46a" {...stroke} strokeWidth={1.6} />
++                </>
++            )}
++            {has('pearls') &&
++                [0, 1, 2, 3, 4, 5, 6].map((i) => {
++                    const a = Math.PI * (0.12 + (i / 6) * 0.76);
++                    return <circle key={i} cx={50 - Math.cos(a) * 17} cy={80 + Math.sin(a) * 13} r="2.7" fill="#fbf6ea" stroke={INK} strokeWidth="1.2" />;
++                })}
++            {has('napkin') && <path d="M34 83 L66 83 L50 106 Z" fill="#fffdf7" {...stroke} strokeWidth={2} />}
++            {has('bowtie') && (
++                <g>
++                    <path d="M50 87 L36 80 L36 94 Z M50 87 L64 80 L64 94 Z" fill="#b5483a" {...stroke} strokeWidth={2} />
++                    <circle cx="50" cy="87" r="3" fill="#8f2f42" {...stroke} strokeWidth={1.6} />
++                </g>
++            )}
++            {has('camera') && (
++                <g>
++                    <path d="M34 84 L42 106 M66 84 L58 106" stroke="#444" strokeWidth="2.4" />
++                    <rect x="36" y="98" width="28" height="14" rx="3" fill="#3a3a42" {...stroke} strokeWidth={2} />
++                    <circle cx="50" cy="105" r="5" fill="#9fb4c8" {...stroke} strokeWidth={2} />
++                    <circle cx="50" cy="105" r="2" fill="#2b2b3a" />
++                </g>
++            )}
++            {has('antenna') && (
++                <g>
++                    <path d="M50 14 L50 3" stroke={INK} strokeWidth="2.6" strokeLinecap="round" />
++                    <circle cx="50" cy="3.5" r="3.4" fill="#e0524b" {...stroke} strokeWidth={1.8} />
++                    <circle cx="20" cy="48" r="3.6" fill="#8d9eae" {...stroke} strokeWidth={1.8} />
++                    <circle cx="80" cy="48" r="3.6" fill="#8d9eae" {...stroke} strokeWidth={1.8} />
++                </g>
++            )}
++            {has('stubble') &&
++                [[38, 70], [43, 73], [50, 74], [57, 73], [62, 70], [34, 66], [66, 66]].map(([x, y]) => (
++                    <circle key={`${x}${y}`} cx={x} cy={y} r="0.9" fill={shade(skin, -0.5)} />
++                ))}
++        </>
++    );
++}
++
++function FaceFront({ look }: { look: Look }) {
++    const has = (a: Look['accessories'][number]) => look.accessories.includes(a);
++    return (
++        <>
++            {has('mustache') && (
++                <path d="M37 62 Q43 56 50 61 Q57 56 63 62 Q57 66 50 63 Q43 66 37 62 Z" fill={look.hair} {...stroke} strokeWidth={1.8} />
++            )}
++            {has('glasses') && (
++                <g fill="rgba(255,255,255,0.18)" stroke={INK} strokeWidth="2.2">
++                    <circle cx="38" cy="47" r="10" />
++                    <circle cx="62" cy="47" r="10" />
++                    <path d="M48 47 L52 47" fill="none" />
++                </g>
++            )}
++            {has('monocle') && (
++                <g>
++                    <circle cx="62" cy="47" r="10" fill="rgba(255,255,255,0.2)" stroke="#c9a24e" strokeWidth="2.6" />
++                    <path d="M69 55 Q76 68 70 84" fill="none" stroke="#c9a24e" strokeWidth="1.4" />
++                </g>
++            )}
++        </>
++    );
++}
++
++// A guest seen from the chest up: clothes, hair, accessories and an expression.
++export function Portrait({
++    guestId,
++    expression,
++    skin,
++    size = 80,
++}: {
++    guestId: string;
++    expression: Expression;
++    skin: string;
++    size?: number;
++}) {
++    const uid = useId();
++    const look = lookFor(guestId);
++    const gradId = `skin-${uid.replace(/[^a-zA-Z0-9_-]/g, '')}`; // ids with colons break url(#...)
++    const robot = look.top === 'robot';
++    return (
++        <svg viewBox="0 0 100 112" width={size} height={Math.round(size * 1.12)} aria-hidden="true">
++            <defs>
++                <radialGradient id={gradId} cx="38%" cy="32%" r="85%">
++                    <stop offset="0%" stopColor={shade(skin, 0.28)} />
++                    <stop offset="55%" stopColor={skin} />
++                    <stop offset="100%" stopColor={shade(skin, -0.14)} />
++                </radialGradient>
++            </defs>
++            <Hair look={look} back />
++            <Torso look={look} skin={skin} />
++            <path d="M42 72 L42 86 Q50 92 58 86 L58 72 Z" fill={shade(skin, -0.1)} {...stroke} />
++            <ellipse cx="21" cy="50" rx="4.6" ry="6.6" fill={skin} {...stroke} />
++            <ellipse cx="79" cy="50" rx="4.6" ry="6.6" fill={skin} {...stroke} />
++            {robot ? (
++                <rect x="21" y="16" width="58" height="62" rx="22" fill={`url(#${gradId})`} {...stroke} />
++            ) : (
++                <ellipse cx="50" cy="47" rx="29.5" ry="32" fill={`url(#${gradId})`} {...stroke} />
++            )}
++            <Hair look={look} back={false} />
++            {(expression === 'embarrassed' || expression === 'happy') && (
++                <>
++                    <ellipse cx="29" cy="59" rx="6" ry="3.6" fill="#e58a8a" opacity="0.55" />
++                    <ellipse cx="71" cy="59" rx="6" ry="3.6" fill="#e58a8a" opacity="0.55" />
++                </>
++            )}
++            <Brows e={expression} />
++            <Eyes e={expression} />
++            <path d="M50 51 Q46 58 51 59" {...thin} strokeWidth={1.8} opacity="0.7" />
++            <Mouth e={expression} />
++            <FaceFront look={look} />
++            <Extras look={look} skin={skin} />
++        </svg>
++    );
++}
+diff -ruN base8/src/client/components/Table.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/Table.tsx
+--- a/src/client/components/Table.tsx	2026-12-08 03:20:00.215438189 +0530
++++ b/src/client/components/Table.tsx	2026-12-08 09:11:52.390710027 +0530
+@@ -1,6 +1,7 @@
+ import type { Guest } from '../../shared/types';
+ import { SEAT_COUNT, seatPosition } from '../../shared/table';
+-import { Face } from './Face';
++import { Portrait } from './Portrait';
++import { TableArt } from './TableArt';
+ import { useDraggable, useDroppable } from '@dnd-kit/core';
+ import { RelationshipWeb } from './RelationshipWeb';
+ import type { Relationship } from '../../shared/relationships';
+@@ -54,6 +55,7 @@
+             className={`seat-slot${isOver ? ' over' : ''}${isDragging ? ' dragging' : ''}${reaction || bubble ? ' speaking' : ''}`}
+             style={{ left: `${50 + x * 36}%`, top: `${50 + y * 36}%` }}
+         >
++            <span className="chair" aria-hidden="true" />
+             <button
+                 ref={dragRef}
+                 {...listeners}
+@@ -78,7 +80,8 @@
+                     <>
+                         <span key={guest.id} className="seat-face">
+                             <span className={`seat-react${reaction ? ` react-${reaction.expression}` : ''}${anim && anim !== 'idle' ? ` anim-${anim}` : ''}`}>
+-                                <Face
++                                <Portrait
++                                    guestId={guest.id}
+                                     expression={simFace ?? reaction?.expression ?? moodExpression(mood, guest.defaultExpression)}
+                                     skin={guest.skin}
+                                     size={64}
+@@ -151,9 +154,8 @@
+             style={{ transform: cameraTransform(camera) }}
+         >
+             <div className="table-top">
+-                <span className="table-center">🕯️</span>
++                <TableArt />
+             </div>
+-            {props?.plates.map((seat) => <TableProp key={`plate-${seat}`} seat={seat} kind="plate" />)}
+             {props?.event && <TableProp key={`event-${props.event.seat}-${props.event.kind}`} seat={props.event.seat} kind={props.event.kind} big />}
+             {relationships && (
+                 <RelationshipWeb
+diff -ruN base8/src/client/components/TableArt.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/TableArt.tsx
+--- a/src/client/components/TableArt.tsx	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/components/TableArt.tsx	2026-12-08 03:23:01.638418864 +0530
+@@ -0,0 +1,63 @@
++import { SEAT_COUNT } from '../../shared/table';
++
++// The dining table seen from above: wood rim, tablecloth with a runner, a place setting for each seat
++// and a centrepiece with candles. Everything is drawn in a 100 x 100 box, table centre at (50, 50).
++function PlaceSetting() {
++    // Drawn for the seat at the top, then rotated around the centre for the others.
++    return (
++        <g>
++            <ellipse cx="50" cy="20.6" rx="9.6" ry="9.2" fill="rgba(60,35,20,0.18)" />
++            <circle cx="50" cy="19.5" r="9" fill="#fffdf7" stroke="#8a6a4a" strokeWidth="0.9" />
++            <circle cx="50" cy="19.5" r="5.6" fill="none" stroke="#e1d3b6" strokeWidth="0.8" />
++            {/* fork */}
++            <g stroke="#9aa3ab" strokeWidth="0.9" strokeLinecap="round">
++                <path d="M36.5 12 L36.5 27 M34.9 12 L34.9 17 M38.1 12 L38.1 17" />
++            </g>
++            {/* knife */}
++            <path d="M63.5 12 Q65.6 18 63.5 27 L63.5 12 Z" fill="#c4ccd2" stroke="#8d969d" strokeWidth="0.7" />
++            {/* glass */}
++            <circle cx="62" cy="9" r="3" fill="rgba(180,215,235,0.55)" stroke="#7aa0b8" strokeWidth="0.7" />
++            <circle cx="62" cy="9" r="1.5" fill="rgba(158,47,63,0.55)" />
++            {/* napkin */}
++            <path d="M43 7 L50 3.6 L57 7 L50 9 Z" fill="#b5483a" stroke="#6e1f2e" strokeWidth="0.6" />
++        </g>
++    );
++}
++
++export function TableArt() {
++    return (
++        <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true" className="table-art">
++            <defs>
++                <radialGradient id="wood-rim" cx="50%" cy="40%" r="65%">
++                    <stop offset="0%" stopColor="#7a5338" />
++                    <stop offset="100%" stopColor="#3a2519" />
++                </radialGradient>
++                <radialGradient id="cloth" cx="45%" cy="38%" r="70%">
++                    <stop offset="0%" stopColor="#fffaf0" />
++                    <stop offset="100%" stopColor="#eadfc6" />
++                </radialGradient>
++            </defs>
++            <circle cx="50" cy="52.5" r="49" fill="rgba(30,15,8,0.28)" />
++            <circle cx="50" cy="50" r="49" fill="url(#wood-rim)" stroke="#2b1d16" strokeWidth="1.4" />
++            <circle cx="50" cy="50" r="45" fill="url(#cloth)" stroke="#c9b48e" strokeWidth="0.8" />
++            <circle cx="50" cy="50" r="42.5" fill="none" stroke="#c9a24e" strokeWidth="0.5" strokeDasharray="1.6 1.2" />
++            <circle cx="50" cy="50" r="13" fill="none" stroke="#8f2f42" strokeWidth="3.2" opacity="0.85" />
++            {Array.from({ length: SEAT_COUNT }, (_, i) => (
++                <g key={i} transform={`rotate(${(360 / SEAT_COUNT) * i} 50 50)`}>
++                    <PlaceSetting />
++                </g>
++            ))}
++            {/* centrepiece */}
++            <circle cx="50" cy="50" r="9" fill="#f3e7c9" stroke="#8a6a4a" strokeWidth="0.9" />
++            {[[44.5, 53, '#e07a8f'], [55.5, 53.5, '#f2c14e'], [50, 56, '#e07a8f'], [46, 46, '#8fc3a0'], [54.5, 46.5, '#8fc3a0']].map(([x, y, c]) => (
++                <circle key={`${x}-${y}`} cx={x as number} cy={y as number} r="2.4" fill={c as string} stroke="#6e1f2e" strokeWidth="0.35" />
++            ))}
++            {[[47, 49], [53, 49], [50, 45.5]].map(([x, y]) => (
++                <g key={`${x}-${y}`}>
++                    <rect x={(x as number) - 0.9} y={y as number} width="1.8" height="5.5" rx="0.5" fill="#fff4d6" stroke="#8a6a4a" strokeWidth="0.4" />
++                    <ellipse className="flame" cx={x as number} cy={(y as number) - 1.6} rx="1" ry="1.8" fill="#ffb347" />
++                </g>
++            ))}
++        </svg>
++    );
++}
+diff -ruN base8/src/client/components/Tray.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/Tray.tsx
+--- a/src/client/components/Tray.tsx	2026-12-08 03:20:00.215488640 +0530
++++ b/src/client/components/Tray.tsx	2026-12-08 03:24:22.684357537 +0530
+@@ -1,14 +1,14 @@
+ import { useDroppable } from '@dnd-kit/core';
+ import type { ReactNode } from 'react';
+ 
+-export function Tray({ children }: { children: ReactNode }) {
++export function Tray({ children, empty }: { children: ReactNode; empty?: boolean }) {
+     const { setNodeRef, isOver } = useDroppable({ id: 'tray' });
+     return (
+         <div
+             ref={setNodeRef}
+-            className={`tray flex flex-wrap justify-center gap-2 min-h-[100px]${isOver ? ' over' : ''}`}
++            className={`tray${isOver ? ' over' : ''}`}
+         >
+-            {children}
++            {empty ? <span className="tray-empty">Everyone is seated. Drag a guest here to unseat them.</span> : children}
+         </div>
+     );
+ }
+\ No newline at end of file
+diff -ruN base8/src/client/components/TutorialCard.tsx /home/claude/sabhyatac/dinner-party-disaster/src/client/components/TutorialCard.tsx
+--- a/src/client/components/TutorialCard.tsx	2026-12-08 03:20:00.214599492 +0530
++++ b/src/client/components/TutorialCard.tsx	2026-12-08 09:11:52.378420325 +0530
+@@ -14,16 +14,16 @@
+ }) {
+     const info = stepInfo(step);
+     return (
+-        <section className="dpd-card w-full max-w-[360px] flex flex-col gap-1" style={{ color: 'var(--ink)' }} aria-label="Tutorial">
++        <section className="dpd-card tutorial-card" style={{ color: 'var(--ink)' }} aria-label="Tutorial">
+             <div className="flex justify-between items-center text-xs">
+                 <span>How to play · {stepNumber(step)} of {STEPS.length}</span>
+                 <button className="underline cursor-pointer" onClick={onSkip}>Skip tutorial</button>
+             </div>
+             <div className="font-bold" style={{ fontFamily: 'var(--font-display)', color: 'var(--burgundy)' }}>{info.title}</div>
+-            <p className="text-sm" role="status">{info.text}</p>
++            <p className="text-xs" role="status">{info.text}</p>
+             {info.manual && (
+                 <div className="flex justify-end">
+-                    <button className="dpd-btn text-sm" onClick={step === 'results' ? onDone : onNext}>
++                    <button className="dpd-btn text-xs" style={{ padding: "2px 10px" }} onClick={step === 'results' ? onDone : onNext}>
+                         {step === 'results' ? 'Done' : 'Next'}
+                     </button>
+                 </div>
+diff -ruN base8/src/client/hooks/useReactions.ts /home/claude/sabhyatac/dinner-party-disaster/src/client/hooks/useReactions.ts
+--- a/src/client/hooks/useReactions.ts	2026-12-08 03:20:00.215879460 +0530
++++ b/src/client/hooks/useReactions.ts	2026-12-08 09:12:33.287920396 +0530
+@@ -1,6 +1,6 @@
+ import { useCallback, useEffect, useRef, useState } from 'react';
+ import type { Seating } from '../../shared/placement';
+-import { reactionsFor, type Reaction } from '../../shared/reactions';
++import { reactionsFor, strongestReactions, type Reaction } from '../../shared/reactions';
+ import type { Guest } from '../../shared/types';
+ import { play } from '../audio';
+ import { cueForReaction } from '../../shared/sound';
+@@ -15,7 +15,7 @@
+ 
+     const react = useCallback((prev: Seating, next: Seating) => {
+         const now = Date.now();
+-        for (const r of reactionsFor(prev, next, guests)) {
++        for (const r of strongestReactions(reactionsFor(prev, next, guests))) {
+             const key = `${r.guestId}:${r.ruleId}:${r.outcome}`;
+             const last = lastShown.current.get(key);
+             if (last !== undefined && now - last < COOLDOWN_MS) continue;
+diff -ruN base8/src/client/theme.css /home/claude/sabhyatac/dinner-party-disaster/src/client/theme.css
+--- a/src/client/theme.css	2026-12-08 03:20:00.213983965 +0530
++++ b/src/client/theme.css	2026-12-08 09:13:27.660438993 +0530
+@@ -205,20 +205,17 @@
+ /* Table and seats */
+ .table-wrap {
+     position: relative;
+-    width: 100%;
+-    max-width: 300px;
++    width: min(100cqw, 100cqh, 470px);
+     aspect-ratio: 1;
+-    margin: var(--space-5) auto var(--space-5); /* room for the camera zoom */
++    margin: 0 auto;
++    flex: none;
++    container-type: inline-size;
+ }
+ 
+ .table-top {
+     position: absolute;
+-    inset: 30%;
+-    background: var(--wood);
+-    clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+-    display: flex;
+-    align-items: center;
+-    justify-content: center;
++    inset: 22%;
++    border-radius: 50%;
+ }
+ 
+ .table-center {
+@@ -383,8 +380,9 @@
+ }
+ 
+ .seat.occupied svg {
+-    width: min(100%, 64px);
++    width: 100%;
+     height: auto;
++    filter: drop-shadow(0 3px 0 rgba(43, 29, 22, 0.25));
+ }
+ 
+ .seat-name {
+@@ -963,3 +961,140 @@
+     .res-bar-fill { animation: none; width: var(--w); }
+     .confetti { display: none; }
+ }
++
++/* ---- chairs and table art ---- */
++.chair {
++    position: absolute;
++    top: 2%;
++    width: 76%;
++    aspect-ratio: 1.1;
++    border-radius: 45% 45% 30% 30%;
++    background: linear-gradient(160deg, #8a6044, #4a3022);
++    border: 2.5px solid var(--ink);
++    box-shadow: 0 3px 0 rgba(43, 29, 22, 0.3);
++    pointer-events: none;
++}
++.seat-slot > .seat { position: relative; z-index: 1; }
++.flame { transform-origin: center bottom; animation: flicker 1.6s ease-in-out infinite; }
++@keyframes flicker { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.25) translateY(-0.3px); } }
++@media (prefers-reduced-motion: reduce) { .flame { animation: none; } }
++
++/* ---- one-screen layout: header, table + info slot + tray, action bar ---- */
++.shell {
++    height: 100dvh;
++    max-width: 540px;
++    margin: 0 auto;
++    display: flex;
++    flex-direction: column;
++    align-items: stretch;
++    background: var(--bg);
++    overflow: hidden;
++}
++.game-header {
++    flex: none;
++    display: flex;
++    flex-direction: column;
++    align-items: center;
++    gap: 2px;
++    padding: var(--space-2) var(--space-3) 0;
++}
++.game-header > div { width: 100%; }
++.stage {
++    flex: 1;
++    min-height: 0;
++    display: flex;
++    flex-direction: column;
++    align-items: center;
++    justify-content: flex-start;
++    gap: var(--space-2);
++    padding: 0 var(--space-3);
++}
++.stage > .table-wrap { z-index: 1; }
++.slot {
++    position: relative;
++    z-index: 5;
++    flex: none;
++    width: 100%;
++    max-width: 420px;
++    height: 112px;
++    padding-bottom: 8px;
++    overflow-y: auto;
++    display: flex;
++    flex-direction: column;
++    justify-content: center;
++    gap: var(--space-1);
++    background: var(--bg);
++}
++.slot > .dpd-card { max-width: none; align-self: stretch; }
++.tray {
++    position: relative;
++    z-index: 5;
++    flex: none;
++    display: flex;
++    flex-wrap: nowrap;
++    justify-content: safe center;
++    gap: var(--space-2);
++    overflow-x: auto;
++    min-height: 82px;
++    align-items: center;
++    background: var(--bg);
++}
++.tray-empty { font-size: 0.8rem; font-style: italic; color: var(--ink); text-align: center; }
++.guest-chip { flex: none; width: 66px; padding: 2px; }
++.dock {
++    flex: none;
++    display: flex;
++    flex-direction: column;
++    align-items: center;
++    gap: 6px;
++    padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
++    border-top: 3px solid var(--ink);
++    background: var(--cream-dark);
++}
++.dock-row { display: flex; gap: var(--space-3); justify-content: center; width: 100%; }
++.dock-row .dpd-btn { flex: 1; max-width: 140px; padding: var(--space-2); }
++.dock-link { text-decoration: underline; font-weight: 700; cursor: pointer; }
++
++.table-area {
++    flex: 1;
++    min-height: 0;
++    width: 100%;
++    container-type: size;
++    display: flex;
++    align-items: center;
++    justify-content: center;
++    padding: 36px 0 34px; /* room for the top speech bubble and the bottom guest's name and mood bar */
++    position: relative;
++    z-index: 1;
++}
++.guest-mini { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2); }
++.guest-mini-body { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
++.guest-mini-bio { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
++.tutorial-card { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); }
++.dock-row .dpd-btn { padding: 6px 8px; font-size: 15px; }
++.dock { gap: 4px; }
++/* a chair back peeks out on both sides of each guest */
++.chair {
++    top: 38%;
++    width: 112%;
++    height: 24%;
++    aspect-ratio: auto;
++    border-radius: 40%;
++    background: linear-gradient(180deg, #8a6044, #5a3b28);
++}
++
++/* bubbles shrink with the table so they do not bury a small screen */
++.seat-bubble-pos { max-width: 36cqw; }
++.seat-bubble-pos .bubble { font-size: clamp(0.56rem, 3.3cqw, 0.78rem); }
++.seat-name { font-size: clamp(0.55rem, 2.6cqw, 0.7rem); }
++
++.seat-slot .seat.empty {
++    border-radius: 50%;
++    border: 3px solid rgba(43, 29, 22, 0.45);
++    background: radial-gradient(circle at 40% 35%, #f6ead2, #d9c39a);
++    box-shadow: 0 3px 0 rgba(43, 29, 22, 0.3);
++    color: var(--ink);
++}
++.seat-slot.over .seat.empty, .seat-slot .seat.empty:hover { border-color: var(--gold); }
++.guest-mini .underline { white-space: nowrap; }
++.guest-mini .trait-chip { white-space: nowrap; font-size: 0.65rem; padding: 0 6px; }
+diff -ruN base8/src/shared/looks.ts /home/claude/sabhyatac/dinner-party-disaster/src/shared/looks.ts
+--- a/src/shared/looks.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/shared/looks.ts	2026-12-08 03:22:07.455075308 +0530
+@@ -0,0 +1,44 @@
++// How each guest is drawn. The art lives in the client; this file only holds the choices,
++// so a test can check that every guest has a complete look.
++export type HairStyle = 'bun' | 'slick' | 'bowl' | 'messy' | 'curly' | 'none';
++export type Top = 'dress' | 'suit' | 'vest' | 'tee' | 'jacket' | 'robot';
++export type Accessory =
++    | 'pearls' | 'earrings' | 'monocle' | 'glasses' | 'mustache' | 'bowtie'
++    | 'antenna' | 'napkin' | 'camera' | 'stubble';
++
++export type Look = {
++    hair: string;
++    hairStyle: HairStyle;
++    top: Top;
++    outfit: string;
++    outfit2: string;       // collar, shirt or trim
++    accessories: Accessory[];
++};
++
++export const LOOKS: Record<string, Look> = {
++    marigold: { hair: '#c8c8d8', hairStyle: 'bun', top: 'dress', outfit: '#8a2f6a', outfit2: '#e9c46a', accessories: ['pearls', 'earrings'] },
++    victor: { hair: '#26263a', hairStyle: 'slick', top: 'suit', outfit: '#2d3a5e', outfit2: '#fbf6ea', accessories: ['monocle', 'mustache', 'bowtie'] },
++    pip: { hair: '#7a4a24', hairStyle: 'bowl', top: 'vest', outfit: '#3f7d6b', outfit2: '#fbf6ea', accessories: ['glasses', 'bowtie'] },
++    unit7: { hair: '#7f8fa0', hairStyle: 'none', top: 'robot', outfit: '#5b6d7e', outfit2: '#d9e6f2', accessories: ['antenna'] },
++    benny: { hair: '#3b2417', hairStyle: 'messy', top: 'tee', outfit: '#d9782b', outfit2: '#fbf6ea', accessories: ['napkin', 'stubble'] },
++    roxie: { hair: '#5a2a7a', hairStyle: 'curly', top: 'jacket', outfit: '#2c2c34', outfit2: '#c9a24e', accessories: ['camera', 'earrings'] },
++};
++
++// Used for any guest without a look of their own.
++export const DEFAULT_LOOK: Look = { hair: '#4a3426', hairStyle: 'slick', top: 'tee', outfit: '#6e1f2e', outfit2: '#fbf6ea', accessories: [] };
++
++export const lookFor = (guestId: string): Look => LOOKS[guestId] ?? DEFAULT_LOOK;
++
++const clamp = (n: number) => Math.min(255, Math.max(0, Math.round(n)));
++
++// Lightens (amount > 0) or darkens (amount < 0) a #rrggbb colour. Used for shading faces.
++export function shade(hex: string, amount: number): string {
++    const m = /^#([0-9a-f]{6})$/i.exec(hex);
++    if (!m) return hex;
++    const n = parseInt(m[1]!, 16);
++    const mix = (c: number) => clamp(amount >= 0 ? c + (255 - c) * amount : c * (1 + amount));
++    const r = mix((n >> 16) & 255);
++    const g = mix((n >> 8) & 255);
++    const b = mix(n & 255);
++    return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
++}
+diff -ruN base8/src/shared/qa7.test.ts /home/claude/sabhyatac/dinner-party-disaster/src/shared/qa7.test.ts
+--- a/src/shared/qa7.test.ts	2026-12-08 03:20:00.218117338 +0530
++++ b/src/shared/qa7.test.ts	2026-12-08 09:12:33.289093451 +0530
+@@ -172,3 +172,14 @@
+         }
+     });
+ });
++
++describe('reaction bubbles', () => {
++    it('only the strongest reactions speak after one move', async () => {
++        const { strongestReactions, MAX_BUBBLES } = await import('./reactions');
++        const mk = (id: string, d: number) => ({ guestId: id, ruleId: id, other: 'x', expression: 'happy' as const, line: 'hi', outcome: 'satisfied' as never, moodDelta: d });
++        const out = strongestReactions([mk('a', 3), mk('b', -20), mk('c', 10), mk('d', -1)]);
++        expect(out).toHaveLength(MAX_BUBBLES);
++        expect(out.map((r) => r.guestId)).toEqual(['b', 'c']);
++        expect(strongestReactions([])).toEqual([]);
++    });
++});
+diff -ruN base8/src/shared/reactions.ts /home/claude/sabhyatac/dinner-party-disaster/src/shared/reactions.ts
+--- a/src/shared/reactions.ts	2026-12-08 03:20:00.218732335 +0530
++++ b/src/shared/reactions.ts	2026-12-08 09:12:33.285093452 +0530
+@@ -62,4 +62,10 @@
+         outcome: r.outcome,
+         moodDelta: totals.get(r.owner) ?? 0,
+     }));
+-}
+\ No newline at end of file
++}
++
++// One move can change many guests at once. Showing every bubble buries the table, so only the strongest few speak.
++export const MAX_BUBBLES = 2;
++export function strongestReactions(rs: readonly Reaction[], n: number = MAX_BUBBLES): Reaction[] {
++    return [...rs].sort((a, b) => Math.abs(b.moodDelta) - Math.abs(a.moodDelta)).slice(0, n);
++}

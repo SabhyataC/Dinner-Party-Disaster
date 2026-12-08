@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core';
 import type { Guest } from '../../shared/types';
-import { Face } from './Face';
+import { Portrait } from './Portrait';
 
 export function DraggableGuest({
     guest,
@@ -27,7 +27,7 @@ export function DraggableGuest({
                     : undefined,
             }}
         >
-            <Face expression={guest.defaultExpression} skin={guest.skin} size={56} />
+            <Portrait guestId={guest.id} expression={guest.defaultExpression} skin={guest.skin} size={52} />
             {guest.name}
         </button>
     );

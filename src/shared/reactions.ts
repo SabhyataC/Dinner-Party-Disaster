@@ -63,3 +63,9 @@ export function reactionsFor(prev: Seating, next: Seating, guests: readonly Gues
         moodDelta: totals.get(r.owner) ?? 0,
     }));
 }
+
+// One move can change many guests at once. Showing every bubble buries the table, so only the strongest few speak.
+export const MAX_BUBBLES = 2;
+export function strongestReactions(rs: readonly Reaction[], n: number = MAX_BUBBLES): Reaction[] {
+    return [...rs].sort((a, b) => Math.abs(b.moodDelta) - Math.abs(a.moodDelta)).slice(0, n);
+}

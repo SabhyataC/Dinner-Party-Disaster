@@ -1,0 +1,829 @@
+diff --git a/src/client/components/GameScreen.tsx b/src/client/components/GameScreen.tsx
+index 183833d..13ebbeb 100644
+--- a/src/client/components/GameScreen.tsx
++++ b/src/client/components/GameScreen.tsx
+@@ -1,4 +1,4 @@
+-import { GUESTS } from '../../shared/data/guests';
++import { puzzleFor } from '../../shared/puzzles';
+ import { Table } from './Table';
+ import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+ import type { DragEndEvent } from '@dnd-kit/core';
+@@ -46,6 +46,7 @@ export function GameScreen() {
+ function GameBoard({ init }: { init: InitResponse | null }) {
+     const challengeId = init?.challengeId ?? dailyId();
+     const username = init?.username ?? null;
++    const { guests: GUESTS, title } = useMemo(() => puzzleFor(challengeId), [challengeId]);
+     const [stats, setStats] = useState<PlayerStats>(init?.stats ?? EMPTY_STATS);
+     const [board, setBoard] = useState<Board>(init?.board ?? { top: [], me: null });
+     const [busy, setBusy] = useState(false);
+@@ -69,11 +70,11 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+         saved.servings.map((x) => ({ serving: x.serving, total: x.total, caption: x.caption })));
+     const fresh = useRef(false); // true only for a real serving, not a replay
+     const seatingAtServe = useRef<Seating>(emptySeating());
+-    const { active, react, clear: clearReactions } = useReactions();
++    const { active, react, clear: clearReactions } = useReactions(GUESTS);
+     const [sim, setSim] = useState<SimState | null>(null);
+     const { frame, playing, play } = useDinnerPlayback(sim, finishDinner);
+-    const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim]);
+-    const moods = computeMoods(seating);
++    const lines = useMemo(() => (sim ? buildDialogue(sim, GUESTS) : {}), [sim, GUESTS]);
++    const moods = computeMoods(seating, GUESTS);
+     const status = seatingStatus(seating);
+     const reactions = Object.values(active);
+     const latest = reactions[reactions.length - 1];
+@@ -118,7 +119,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+     // Test values for now; 3.5 reactions and 3.7 hints will fill these in.
+ 
+ 
+-    const rels = visibleRelationships(new Set(discovered));
++    const rels = visibleRelationships(new Set(discovered), GUESTS);
+     const activeKey = hoverRel ?? selectedRel;
+     const activeRelObj =
+         rels.find((r) => relKey(r) === activeKey && seating.includes(r.a) && seating.includes(r.b)) ?? null;
+@@ -172,7 +173,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+     }
+ 
+     function giveHint() {
+-        const rule = nextHint(discovered, hintsUsed);
++        const rule = nextHint(discovered, hintsUsed, GUESTS);
+         if (!rule) return;
+         setDiscovered((d) => [...d, rule.id]);
+         setHintsUsed((n) => n + 1);
+@@ -183,7 +184,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+     function finishDinner() {
+         if (!sim) return;
+         const fromServer = pending.current;
+-        const r = fromServer?.results ?? buildResults(seatingAtServe.current, sim, attemptsUsed);
++        const r = fromServer?.results ?? buildResults(seatingAtServe.current, sim, attemptsUsed, GUESTS);
+         if (fromServer) {
+             setStats(fromServer.stats);
+             setBoard(fromServer.board);
+@@ -214,14 +215,14 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+                 pending.current = { results: out.data.results, stats: out.data.stats, board: out.data.board };
+                 seed = out.data.challengeId;
+             } else {
+-                setNotice('Could not reach the server. This dinner will not be saved.');
++                setNotice(`This dinner will not be saved (${out.reason}).`);
+             }
+         }
+         fresh.current = true;
+         seatingAtServe.current = seating;
+         setResults(null);
+         setAttemptsUsed((n) => n + 1);
+-        setSim(runDinner(GUESTS, seating, snapshotRules(seating), seedFor(seed)));
++        setSim(runDinner(GUESTS, seating, snapshotRules(seating, GUESTS), seedFor(seed)));
+         play();
+     }
+ 
+@@ -244,7 +245,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+             className="min-h-screen p-3 flex flex-col items-center gap-3"
+         >
+             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+-                <Header challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
++                <Header title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
+ 
+                 <Table
+                     seats={seats}
+@@ -262,7 +263,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+                     flashKeys={flashKeys}
+                 />
+                 <RelationshipLegend />
+-                <RelationshipNote rel={activeRelObj} />
++                <RelationshipNote rel={activeRelObj} guests={GUESTS} />
+                 <FeedbackLine text={feedback} />
+ 
+                 <Tray>
+@@ -278,6 +279,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+                 <GuestPanel
+                     key={selectedGuest?.id ?? 'none'}
+                     guest={selectedGuest}
++                    guests={GUESTS}
+                     discovered={discovered}
+                     secretRevealed={selectedGuest ? revealed.includes(selectedGuest.id) : false}
+                     onClose={clearSelection}
+@@ -308,7 +310,7 @@ function GameBoard({ init }: { init: InitResponse | null }) {
+                     onReset={reset}
+                     onHint={giveHint}
+                     hintsLeft={MAX_HINTS - hintsUsed}
+-                    canHint={nextHint(discovered, hintsUsed) !== null}
++                    canHint={nextHint(discovered, hintsUsed, GUESTS) !== null}
+                     onServe={() => void serve()}
+                     attemptsLeft={3 - attemptsUsed}
+                 />
+diff --git a/src/client/components/GuestPanel.tsx b/src/client/components/GuestPanel.tsx
+index 7061bd3..256c9d8 100644
+--- a/src/client/components/GuestPanel.tsx
++++ b/src/client/components/GuestPanel.tsx
+@@ -14,6 +14,7 @@ const REL_LABEL = { friend: 'friends', hostile: 'hostile', neutral: 'neutral', u
+ 
+ export function GuestPanel({
+     guest,
++    guests = GUESTS,
+     mood,
+     discovered = [],
+     reaction,
+@@ -21,6 +22,7 @@ export function GuestPanel({
+     onClose
+ }: {
+     guest: Guest | null;
++    guests?: readonly Guest[];
+     mood?: number | undefined;
+     discovered?: string[]; // rule ids the player has found out
+     reaction?: string | undefined; // latest reaction line (filled in 3.5)
+@@ -30,7 +32,7 @@ export function GuestPanel({
+ }) {
+     const m = guest ? (mood ?? guest.startMood) : 0;
+     const rels = guest
+-        ? visibleRelationships(new Set(discovered)).filter(
++        ? visibleRelationships(new Set(discovered), guests).filter(
+             (r) => r.a === guest.id || r.b === guest.id,
+         )
+         : [];
+diff --git a/src/client/components/RelationshipNote.tsx b/src/client/components/RelationshipNote.tsx
+index 41cead1..2d57a42 100644
+--- a/src/client/components/RelationshipNote.tsx
++++ b/src/client/components/RelationshipNote.tsx
+@@ -1,12 +1,13 @@
+ import { GUESTS } from '../../shared/data/guests';
+ import type { Relationship } from '../../shared/relationships';
++import type { Guest } from '../../shared/types';
+ 
+-export function RelationshipNote({ rel }: { rel: Relationship | null }) {
++export function RelationshipNote({ rel, guests = GUESTS }: { rel: Relationship | null; guests?: readonly Guest[] }) {
+     if (!rel) {
+         return <p className="rel-note">Tap a line to see what connects two guests.</p>;
+     }
+     const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id;
+-    const rule = GUESTS.flatMap((g) => g.rules).find((r) => r.id === rel.ruleId);
++    const rule = guests.flatMap((g) => g.rules).find((r) => r.id === rel.ruleId);
+     const text =
+         rel.type === 'unknown' || !rule
+             ? 'Nothing is known about this pair yet.'
+diff --git a/src/client/hooks/useGameServer.ts b/src/client/hooks/useGameServer.ts
+index 9e61779..bca22c8 100644
+--- a/src/client/hooks/useGameServer.ts
++++ b/src/client/hooks/useGameServer.ts
+@@ -31,7 +31,7 @@ export function useGameServer(): ServerState {
+ export type ServeResult =
+     | { kind: 'ok'; data: ServeResponse }
+     | { kind: 'no_servings' }
+-    | { kind: 'failed' };
++    | { kind: 'failed'; reason: string };
+ 
+ export async function serveOnServer(seating: readonly (string | null)[]): Promise<ServeResult> {
+     try {
+@@ -42,9 +42,11 @@ export async function serveOnServer(seating: readonly (string | null)[]): Promis
+         });
+         if (res.status === 409) return { kind: 'no_servings' };
+         const data: unknown = await res.json();
+-        return res.ok && isServeResponse(data) ? { kind: 'ok', data } : { kind: 'failed' };
++        if (res.ok && isServeResponse(data)) return { kind: 'ok', data };
++        const message = typeof data === 'object' && data !== null && 'message' in data ? String(data.message) : `status ${res.status}`;
++        return { kind: 'failed', reason: message };
+     } catch {
+-        return { kind: 'failed' };
++        return { kind: 'failed', reason: 'no connection' };
+     }
+ }
+ 
+diff --git a/src/client/hooks/useReactions.ts b/src/client/hooks/useReactions.ts
+index 5f14513..9b0dafc 100644
+--- a/src/client/hooks/useReactions.ts
++++ b/src/client/hooks/useReactions.ts
+@@ -1,18 +1,19 @@
+ import { useCallback, useEffect, useRef, useState } from 'react';
+ import type { Seating } from '../../shared/placement';
+ import { reactionsFor, type Reaction } from '../../shared/reactions';
++import type { Guest } from '../../shared/types';
+ 
+ const SHOW_MS = 2200;     // how long a bubble stays up
+ const COOLDOWN_MS = 2500; // same guest + same rule + same outcome is muted for this long
+ 
+-export function useReactions() {
++export function useReactions(guests: readonly Guest[]) {
+     const [active, setActive] = useState<Record<string, Reaction>>({});
+     const timers = useRef(new Map<string, number>());
+     const lastShown = useRef(new Map<string, number>());
+ 
+     const react = useCallback((prev: Seating, next: Seating) => {
+         const now = Date.now();
+-        for (const r of reactionsFor(prev, next)) {
++        for (const r of reactionsFor(prev, next, guests)) {
+             const key = `${r.guestId}:${r.ruleId}:${r.outcome}`;
+             const last = lastShown.current.get(key);
+             if (last !== undefined && now - last < COOLDOWN_MS) continue;
+@@ -31,7 +32,7 @@ export function useReactions() {
+                 }, SHOW_MS),
+             );
+         }
+-    }, []);
++    }, [guests]);
+ 
+     const clear = useCallback(() => {
+         timers.current.forEach((t) => window.clearTimeout(t));
+diff --git a/src/server/core/game.test.ts b/src/server/core/game.test.ts
+index a2c6707..96be956 100644
+--- a/src/server/core/game.test.ts
++++ b/src/server/core/game.test.ts
+@@ -88,4 +88,13 @@ describe('server game logic', () => {
+         expect(st.bestStreak).toBe(2);
+         expect(st.played).toBe(3);
+     });
++
++    it('gives the serving back when saving fails', async () => {
++        const s = fakeStore();
++        const broken: Store = { ...s, zAdd: async () => { throw new Error('redis down'); } };
++        await expect(serveDinner(broken, DAY, 'amy', good)).rejects.toThrow('redis down');
++        // the failed attempt did not use up a serving
++        const outs = await Promise.all([1, 2, 3].map(() => serveDinner(s, DAY, 'amy', good)));
++        expect(outs.every((o) => o.ok)).toBe(true);
++    });
+ });
+diff --git a/src/server/core/game.ts b/src/server/core/game.ts
+index 99da3ec..274982f 100644
+--- a/src/server/core/game.ts
++++ b/src/server/core/game.ts
+@@ -1,4 +1,4 @@
+-import { GUESTS } from '../../shared/data/guests';
++import { puzzleFor } from '../../shared/puzzles';
+ import { buildResults, type DinnerResults } from '../../shared/results';
+ import { MAX_SERVINGS } from '../../shared/scoring';
+ import { runDinner } from '../../shared/simulation/simulate';
+@@ -99,27 +99,34 @@ export async function serveDinner(store: Store, day: string, user: string, rawSe
+     await store.expire(slotKey(day, user), TTL_SECONDS);
+     if (n > MAX_SERVINGS) return { ok: false, reason: 'no_servings' };
+ 
+-    const sim = runDinner(GUESTS, seating, snapshotRules(seating), seedFor(day));
+-    const results = buildResults(seating, sim, n);
+-    const record: StoredServing = {
+-        serving: n,
+-        total: results.score.total,
+-        caption: results.caption,
+-        seating,
+-        secrets: results.secrets,
+-    };
+-    await store.set(servingKey(day, user, n), JSON.stringify(record));
+-    await store.expire(servingKey(day, user, n), TTL_SECONDS);
++    // If anything fails after the slot was taken, give the slot back so a server error never costs a serving.
++    try {
++        const { guests } = puzzleFor(day);
++        const sim = runDinner(guests, seating, snapshotRules(seating, guests), seedFor(day));
++        const results = buildResults(seating, sim, n, guests);
++        const record: StoredServing = {
++            serving: n,
++            total: results.score.total,
++            caption: results.caption,
++            seating,
++            secrets: results.secrets,
++        };
++        await store.set(servingKey(day, user, n), JSON.stringify(record));
++        await store.expire(servingKey(day, user, n), TTL_SECONDS);
+ 
+-    const stats = nextStats(await loadStats(store, user), day, results.score.total);
+-    await store.set(statsKey(user), JSON.stringify(stats));
++        const stats = nextStats(await loadStats(store, user), day, results.score.total);
++        await store.set(statsKey(user), JSON.stringify(stats));
+ 
+-    // the board keeps each player's best serving of the day
+-    const prev = await store.zScore(boardKey(day), user);
+-    if (prev === undefined || results.score.total > prev) {
+-        await store.zAdd(boardKey(day), { member: user, score: results.score.total });
+-        await store.expire(boardKey(day), TTL_SECONDS);
+-    }
++        // the board keeps each player's best serving of the day
++        const prev = await store.zScore(boardKey(day), user);
++        if (prev === undefined || results.score.total > prev) {
++            await store.zAdd(boardKey(day), { member: user, score: results.score.total });
++            await store.expire(boardKey(day), TTL_SECONDS);
++        }
+ 
+-    return { ok: true, results, stats, board: await loadBoard(store, day, user) };
++        return { ok: true, results, stats, board: await loadBoard(store, day, user) };
++    } catch (error) {
++        await store.incrBy(slotKey(day, user), -1);
++        throw error;
++    }
+ }
+diff --git a/src/server/routes/api.ts b/src/server/routes/api.ts
+index 38613e8..cee8546 100644
+--- a/src/server/routes/api.ts
++++ b/src/server/routes/api.ts
+@@ -60,7 +60,8 @@ api.post('/serve', async (c) => {
+     return c.json<ServeResponse>({ type: 'serve', challengeId: day, results: out.results, stats: out.stats, board: out.board });
+   } catch (error) {
+     console.error('API Serve Error:', error);
+-    return c.json<ErrorResponse>({ status: 'error', message: 'Could not serve the dinner' }, 500);
++    const detail = error instanceof Error ? error.message : 'unknown error';
++    return c.json<ErrorResponse>({ status: 'error', message: `Could not serve the dinner: ${detail}` }, 500);
+   }
+ });
+ 
+diff --git a/src/shared/hints.ts b/src/shared/hints.ts
+index 723f3a3..d282565 100644
+--- a/src/shared/hints.ts
++++ b/src/shared/hints.ts
+@@ -1,13 +1,13 @@
+ import { GUESTS } from './data/guests';
+-import type { GuestRule } from './types';
++import type { Guest, GuestRule } from './types';
+ 
+ export const MAX_HINTS = 3;
+ 
+ // Next rule to reveal: hard rules first, then soft, in guest order.
+ // Returns null when the hint limit is reached or everything is already known.
+-export function nextHint(discovered: string[], used: number): GuestRule | null {
++export function nextHint(discovered: string[], used: number, guests: readonly Guest[] = GUESTS): GuestRule | null {
+     if (used >= MAX_HINTS) return null;
+-    const pool = GUESTS.flatMap((g) => g.rules).filter((r) => !discovered.includes(r.id));
++    const pool = guests.flatMap((g) => g.rules).filter((r) => !discovered.includes(r.id));
+     pool.sort((a, b) => Number(b.hard) - Number(a.hard));
+     return pool[0] ?? null;
+ }
+\ No newline at end of file
+diff --git a/src/shared/mood.ts b/src/shared/mood.ts
+index 3d8f235..490b0cc 100644
+--- a/src/shared/mood.ts
++++ b/src/shared/mood.ts
+@@ -1,7 +1,7 @@
+ import type { Seating } from './placement';
+ import { evaluate } from './rules';
+ import { GUESTS } from './data/guests';
+-import type { Expression } from './types';
++import type { Expression, Guest } from './types';
+ 
+ export const MOOD_MIN = 0;
+ export const MOOD_MAX = 100;
+@@ -9,10 +9,10 @@ export const MOOD_MAX = 100;
+ export const clampMood = (n: number) => Math.max(MOOD_MIN, Math.min(MOOD_MAX, n));
+ 
+ // Mood is derived from the seating, never stored: start mood + rule changes, clamped.
+-export function computeMoods(s: Seating): Record<string, number> {
+-    const { moodChanges } = evaluate(s);
++export function computeMoods(s: Seating, guests: readonly Guest[] = GUESTS): Record<string, number> {
++    const { moodChanges } = evaluate(s, guests);
+     const out: Record<string, number> = {};
+-    for (const g of GUESTS) out[g.id] = clampMood(g.startMood + (moodChanges[g.id] ?? 0));
++    for (const g of guests) out[g.id] = clampMood(g.startMood + (moodChanges[g.id] ?? 0));
+     return out;
+ }
+ 
+diff --git a/src/shared/puzzles.test.ts b/src/shared/puzzles.test.ts
+new file mode 100644
+index 0000000..822f73a
+--- /dev/null
++++ b/src/shared/puzzles.test.ts
+@@ -0,0 +1,44 @@
++import { describe, expect, it } from 'vitest';
++import { GUESTS } from './data/guests';
++import { PUZZLE_COUNT, puzzleAt, puzzleFor } from './puzzles';
++import { solve } from './solver';
++
++const all = Array.from({ length: PUZZLE_COUNT }, (_, i) => puzzleAt(i, `p${i}`));
++
++describe('daily puzzles', () => {
++    it('has seven puzzles with different titles', () => {
++        expect(PUZZLE_COUNT).toBe(7);
++        expect(new Set(all.map((p) => p.title)).size).toBe(PUZZLE_COUNT);
++    });
++
++    it.each(all.map((p) => [p.title, p] as const))('%s can be solved, and is not too easy', (_title, p) => {
++        const r = solve(p.guests);
++        expect(r.status).toBe('ok');
++        expect(r.perfect.length).toBeGreaterThan(0);
++        expect(r.validCount).toBeLessThanOrEqual(16);
++    });
++
++    it.each(all.map((p) => [p.title, p] as const))('%s keeps the same guests and a clean rule set', (_title, p) => {
++        expect(p.guests.map((g) => g.id)).toEqual(GUESTS.map((g) => g.id));
++        const rules = p.guests.flatMap((g) => g.rules);
++        expect(rules).toHaveLength(12);
++        expect(rules.filter((r) => r.hard)).toHaveLength(6);
++        expect(new Set(rules.map((r) => r.id)).size).toBe(12);
++        // New puzzles use one rule per pair of guests, so the relationship lines never hide a rule.
++        // (The original wedding table predates this and shares one pair, Benny and Roxie.)
++        if (p.index !== 0) expect(new Set(rules.map((r) => [r.owner, r.target].sort().join('|'))).size).toBe(12);
++        for (const r of rules) {
++            expect(r.owner).not.toBe(r.target);
++            expect(r.description.length).toBeGreaterThan(5);
++            expect(r.description).not.toContain('{');
++            expect(r.hint).not.toContain('{');
++        }
++    });
++
++    it('gives the same puzzle for the same day and cycles through a week', () => {
++        expect(puzzleFor('2026-12-05').index).toBe(puzzleFor('2026-12-05').index);
++        const week = ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'];
++        expect(new Set(week.map((d) => puzzleFor(d).index)).size).toBe(PUZZLE_COUNT);
++        expect(puzzleFor('2026-12-12').index).toBe(puzzleFor('2026-12-05').index);
++    });
++});
+diff --git a/src/shared/puzzles.ts b/src/shared/puzzles.ts
+new file mode 100644
+index 0000000..90fb37a
+--- /dev/null
++++ b/src/shared/puzzles.ts
+@@ -0,0 +1,173 @@
++import { GUESTS } from './data/guests';
++import type { Guest, GuestRule, RuleType } from './types';
++
++// Every day has its own table. The guests and their secrets stay the same, but who needs
++// whom beside, across or away changes. Each puzzle is checked by the solver in puzzles.test.ts.
++export type Puzzle = { id: string; index: number; title: string; guests: readonly Guest[] };
++
++type Spec = Record<string, { hard: [RuleType, string]; soft: [RuleType, string] }>;
++
++// Phrases that read like the guest, two per rule type. {T} is the other guest's name.
++const TEXT: Record<string, Record<RuleType, [string, string]>> = {
++    marigold: {
++        mustNextTo: ['Needs {T} at her side to survive the toasts.', 'Cannot face the speeches without {T} to hold on to.'],
++        mustNotNextTo: ['Cannot bear {T} beside her.', 'Will faint if {T} so much as brushes her sleeve.'],
++        mustOpposite: ['Must see {T} across the table to aim her sighs.', 'Insists on {T} opposite, in full view of her tears.'],
++        prefersNextTo: ['Loves fussing over {T}.', 'Wants {T} close enough to pinch the cheeks of.'],
++        prefersOpposite: ['Likes {T} across from her, to sigh at.', 'Prefers {T} opposite, to gaze at wistfully.'],
++    },
++    victor: {
++        mustNextTo: ['Wants {T} close to keep score.', 'Needs {T} beside him to watch every move.'],
++        mustNotNextTo: ['Refuses to sit by {T}, who always beats him at trivia.', 'Will not be seated beside {T}. Too much competition.'],
++        mustOpposite: ['Must face {T}, the only one he cannot beat at trivia.', 'Needs {T} across the table for a proper rivalry.'],
++        prefersNextTo: ['Enjoys a polite audience in {T}.', 'Likes {T} close by to hear his boasts.'],
++        prefersOpposite: ['Likes {T} opposite, a worthy opponent to stare down.', 'Prefers {T} across the table, to gloat at.'],
++    },
++    pip: {
++        mustNextTo: ['Is calm only when {T} sits beside them.', 'Needs {T} at their elbow to keep the nerves down.'],
++        mustNotNextTo: ['Panics if {T} sits beside them.', 'Cannot concentrate with {T} at their elbow.'],
++        mustOpposite: ['Needs {T} across the table, close enough to wave to.', 'Must see {T} across the table to feel safe.'],
++        prefersNextTo: ['Would happily whisper facts to {T}.', 'Likes explaining things to {T}.'],
++        prefersOpposite: ['Likes {T} across the table, within polite staring distance.', 'Prefers {T} opposite, for easy eye contact.'],
++    },
++    unit7: {
++        mustNextTo: ['Is programmed to assist {T} and must sit beside them.', 'Requires {T} within reach for courtesy protocols.'],
++        mustNotNextTo: ['Finds {T} too unpredictable to sit beside.', 'Its sarcasm detector overloads whenever {T} is close.'],
++        mustOpposite: ['Must face {T} for correct eye-contact protocol.', 'Needs {T} across the table to run its etiquette routines.'],
++        prefersNextTo: ['Enjoys practising small talk with {T}.', 'Would like {T} nearby to compliment.'],
++        prefersOpposite: ['Prefers {T} opposite for ideal conversation geometry.', 'Likes {T} across the table, at a polite distance.'],
++    },
++    benny: {
++        mustNextTo: ['Needs {T} beside them to share the breadbasket.', 'Must sit next to {T}, who passes the good dishes.'],
++        mustNotNextTo: ['Will not sit by {T}, who always steals bites.', 'Keeps {T} away from their plate. The last wedding was a disaster.'],
++        mustOpposite: ['Must face {T} to talk across the dessert.', 'Needs {T} opposite, with the cake in clear view of both.'],
++        prefersNextTo: ['Loves swapping bites with {T}.', 'Would like {T} close, for taste comparisons.'],
++        prefersOpposite: ['Likes {T} opposite, safely out of fork range.', 'Prefers {T} across the table, to talk food over the candles.'],
++    },
++    roxie: {
++        mustNextTo: ['Must sit by {T} to hear the real story.', 'Needs {T} close enough for whispering.'],
++        mustNotNextTo: ['Cannot sit beside {T}, who knows too much.', 'Will not be next to {T}, who overhears everything.'],
++        mustOpposite: ['Must have {T} across the table to watch every reaction.', 'Needs {T} opposite, in perfect view of the gossip.'],
++        prefersNextTo: ['Loves a whisper with {T}.', 'Wants {T} close for trading secrets.'],
++        prefersOpposite: ['Likes {T} across the table, to catch their expressions.', 'Prefers {T} opposite, easy to eavesdrop on.'],
++    },
++};
++
++const HINT: Record<RuleType, string> = {
++    mustNextTo: '{O} needs {T} right beside them.',
++    mustNotNextTo: '{O} wants {T} kept well away.',
++    mustOpposite: '{O} needs {T} straight across the table.',
++    prefersNextTo: '{O} would enjoy {T} nearby.',
++    prefersOpposite: '{O} would like {T} across from them.',
++};
++
++const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id;
++const fill = (t: string, owner: string, target: string) =>
++    t.replace('{T}', nameOf(target)).replace('{O}', nameOf(owner));
++
++function rulesFor(g: Guest, spec: Spec, variant: number): GuestRule[] {
++    const s = spec[g.id];
++    if (!s) return g.rules;
++    const make = (n: number, hard: boolean, [type, target]: [RuleType, string]): GuestRule => ({
++        id: `${g.id}-${n}`,
++        owner: g.id,
++        type,
++        target,
++        hard,
++        weight: hard ? 30 : 10,
++        description: fill(TEXT[g.id]![type][variant % 2]!, g.id, target),
++        hint: fill(HINT[type], g.id, target),
++    });
++    return [make(1, true, s.hard), make(2, false, s.soft)];
++}
++
++const VARIANTS: { title: string; spec: Spec }[] = [
++    {
++        title: 'The Rehearsal Dinner',
++        spec: {
++            marigold: { hard: ['mustNotNextTo', 'roxie'], soft: ['prefersOpposite', 'pip'] },
++            victor: { hard: ['mustNextTo', 'benny'], soft: ['prefersNextTo', 'pip'] },
++            pip: { hard: ['mustNotNextTo', 'benny'], soft: ['prefersNextTo', 'roxie'] },
++            unit7: { hard: ['mustOpposite', 'victor'], soft: ['prefersNextTo', 'marigold'] },
++            benny: { hard: ['mustNotNextTo', 'unit7'], soft: ['prefersOpposite', 'roxie'] },
++            roxie: { hard: ['mustNotNextTo', 'victor'], soft: ['prefersNextTo', 'unit7'] },
++        },
++    },
++    {
++        title: 'The Reception Line',
++        spec: {
++            marigold: { hard: ['mustNotNextTo', 'pip'], soft: ['prefersOpposite', 'unit7'] },
++            victor: { hard: ['mustNotNextTo', 'pip'], soft: ['prefersNextTo', 'benny'] },
++            pip: { hard: ['mustNextTo', 'roxie'], soft: ['prefersNextTo', 'unit7'] },
++            unit7: { hard: ['mustNotNextTo', 'benny'], soft: ['prefersNextTo', 'victor'] },
++            benny: { hard: ['mustNotNextTo', 'roxie'], soft: ['prefersOpposite', 'pip'] },
++            roxie: { hard: ['mustOpposite', 'victor'], soft: ['prefersNextTo', 'marigold'] },
++        },
++    },
++    {
++        title: 'The Cake-Cutting Crisis',
++        spec: {
++            marigold: { hard: ['mustNotNextTo', 'victor'], soft: ['prefersNextTo', 'unit7'] },
++            victor: { hard: ['mustNextTo', 'unit7'], soft: ['prefersNextTo', 'pip'] },
++            pip: { hard: ['mustOpposite', 'marigold'], soft: ['prefersNextTo', 'roxie'] },
++            unit7: { hard: ['mustNotNextTo', 'benny'], soft: ['prefersOpposite', 'roxie'] },
++            benny: { hard: ['mustOpposite', 'victor'], soft: ['prefersNextTo', 'marigold'] },
++            roxie: { hard: ['mustNotNextTo', 'marigold'], soft: ['prefersNextTo', 'benny'] },
++        },
++    },
++    {
++        title: 'The Morning-After Brunch',
++        spec: {
++            marigold: { hard: ['mustNotNextTo', 'victor'], soft: ['prefersOpposite', 'benny'] },
++            victor: { hard: ['mustNextTo', 'unit7'], soft: ['prefersNextTo', 'benny'] },
++            pip: { hard: ['mustOpposite', 'unit7'], soft: ['prefersNextTo', 'roxie'] },
++            unit7: { hard: ['mustNotNextTo', 'benny'], soft: ['prefersNextTo', 'marigold'] },
++            benny: { hard: ['mustNotNextTo', 'roxie'], soft: ['prefersNextTo', 'pip'] },
++            roxie: { hard: ['mustOpposite', 'victor'], soft: ['prefersNextTo', 'marigold'] },
++        },
++    },
++    {
++        title: 'The Vow Renewal',
++        spec: {
++            marigold: { hard: ['mustNextTo', 'victor'], soft: ['prefersOpposite', 'benny'] },
++            victor: { hard: ['mustNotNextTo', 'pip'], soft: ['prefersOpposite', 'roxie'] },
++            pip: { hard: ['mustOpposite', 'unit7'], soft: ['prefersNextTo', 'marigold'] },
++            unit7: { hard: ['mustNotNextTo', 'roxie'], soft: ['prefersNextTo', 'benny'] },
++            benny: { hard: ['mustNotNextTo', 'pip'], soft: ['prefersNextTo', 'roxie'] },
++            roxie: { hard: ['mustNotNextTo', 'marigold'], soft: ['prefersNextTo', 'pip'] },
++        },
++    },
++    {
++        title: 'The Bouquet Brawl',
++        spec: {
++            marigold: { hard: ['mustNotNextTo', 'roxie'], soft: ['prefersOpposite', 'pip'] },
++            victor: { hard: ['mustNotNextTo', 'pip'], soft: ['prefersNextTo', 'marigold'] },
++            pip: { hard: ['mustNextTo', 'unit7'], soft: ['prefersNextTo', 'roxie'] },
++            unit7: { hard: ['mustNotNextTo', 'roxie'], soft: ['prefersNextTo', 'victor'] },
++            benny: { hard: ['mustOpposite', 'unit7'], soft: ['prefersNextTo', 'marigold'] },
++            roxie: { hard: ['mustOpposite', 'victor'], soft: ['prefersNextTo', 'benny'] },
++        },
++    },
++];
++
++export const PUZZLE_COUNT = VARIANTS.length + 1;
++
++const cache = new Map<number, Puzzle>();
++
++export function puzzleAt(index: number, id: string): Puzzle {
++    const i = ((index % PUZZLE_COUNT) + PUZZLE_COUNT) % PUZZLE_COUNT;
++    const hit = cache.get(i);
++    if (hit) return { ...hit, id };
++    const v = VARIANTS[i - 1];
++    const puzzle: Puzzle = v
++        ? { id, index: i, title: v.title, guests: GUESTS.map((g) => ({ ...g, rules: rulesFor(g, v.spec, i) })) }
++        : { id, index: 0, title: 'The Wedding From Hell', guests: GUESTS };
++    cache.set(i, puzzle);
++    return puzzle;
++}
++
++// The same day always gives the same puzzle, and a week visits all of them.
++export function puzzleFor(day: string): Puzzle {
++    const days = Math.floor(Date.parse(`${day}T00:00:00Z`) / 86_400_000);
++    return puzzleAt(Number.isFinite(days) ? days : 0, day);
++}
+diff --git a/src/shared/reactions.ts b/src/shared/reactions.ts
+index f75467a..e60ed24 100644
+--- a/src/shared/reactions.ts
++++ b/src/shared/reactions.ts
+@@ -1,4 +1,4 @@
+-import type { Expression } from './types';
++import type { Expression, Guest } from './types';
+ import type { Seating } from './placement';
+ import { evaluate, type RuleResult } from './rules';
+ import { GUESTS } from './data/guests';
+@@ -19,8 +19,8 @@ const GENERIC: Partial<Record<Expression, string>> = {
+     confused: 'Hmm. Not quite what I hoped for.',
+ };
+ 
+-function lineFor(r: RuleResult): string {
+-    const g = GUESTS.find((x) => x.id === r.owner)!;
++function lineFor(r: RuleResult, guests: readonly Guest[]): string {
++    const g = guests.find((x) => x.id === r.owner)!;
+     const rule = g.rules.find((x) => x.id === r.ruleId)!;
+     const authored = g.ruleReactions[rule.type] ?? null;
+ 
+@@ -40,12 +40,12 @@ const weight = (r: RuleResult) => (r.satisfied ? (r.hard ? 2 : 1) : r.hard ? 4 :
+ 
+ // Compares two seatings and returns who reacts to the change.
+ // Only rules whose status changed count, so unrelated guests stay quiet.
+-export function reactionsFor(prev: Seating, next: Seating): Reaction[] {
+-    const before = new Map(evaluate(prev).results.map((r) => [r.ruleId, r]));
++export function reactionsFor(prev: Seating, next: Seating, guests: readonly Guest[] = GUESTS): Reaction[] {
++    const before = new Map(evaluate(prev, guests).results.map((r) => [r.ruleId, r]));
+     const best = new Map<string, RuleResult>();
+     const totals = new Map<string, number>();
+ 
+-    for (const r of evaluate(next).results) {
++    for (const r of evaluate(next, guests).results) {
+         const old = before.get(r.ruleId);
+         if (old && old.satisfied === r.satisfied) continue;
+         totals.set(r.owner, (totals.get(r.owner) ?? 0) + r.moodChange - (old?.moodChange ?? 0));
+@@ -58,7 +58,7 @@ export function reactionsFor(prev: Seating, next: Seating): Reaction[] {
+         ruleId: r.ruleId,
+         other: r.target,
+         expression: r.reaction,
+-        line: lineFor(r),
++        line: lineFor(r, guests),
+         outcome: r.outcome,
+         moodDelta: totals.get(r.owner) ?? 0,
+     }));
+diff --git a/src/shared/relationships.ts b/src/shared/relationships.ts
+index 3d59aa4..5a0f0e7 100644
+--- a/src/shared/relationships.ts
++++ b/src/shared/relationships.ts
+@@ -1,5 +1,5 @@
+ import { GUESTS } from './data/guests';
+-import type { GuestRule } from './types';
++import type { Guest, GuestRule } from './types';
+ 
+ export type RelType = 'friend' | 'hostile' | 'neutral' | 'unknown';
+ 
+@@ -27,10 +27,10 @@ function typeOf(rule: GuestRule): RelType {
+     return 'neutral'; // opposite rules
+ }
+ 
+-export function buildRelationships(): Relationship[] {
++export function buildRelationships(guests: readonly Guest[] = GUESTS): Relationship[] {
+     const found = new Map<string, Relationship>();
+ 
+-    for (const g of GUESTS) {
++    for (const g of guests) {
+         for (const r of g.rules) {
+             const k = key(r.owner, r.target);
+             const strength = Math.min(1, r.weight / 30);
+@@ -42,10 +42,10 @@ export function buildRelationships(): Relationship[] {
+     }
+ 
+     const all: Relationship[] = [];
+-    for (let i = 0; i < GUESTS.length; i++) {
+-        for (let j = i + 1; j < GUESTS.length; j++) {
+-            const a = GUESTS[i]!.id;
+-            const b = GUESTS[j]!.id;
++    for (let i = 0; i < guests.length; i++) {
++        for (let j = i + 1; j < guests.length; j++) {
++            const a = guests[i]!.id;
++            const b = guests[j]!.id;
+             all.push(found.get(key(a, b)) ?? { a, b, type: 'unknown', strength: 0, ruleId: null });
+         }
+     }
+@@ -53,8 +53,8 @@ export function buildRelationships(): Relationship[] {
+ }
+ 
+ // What the player sees: undiscovered relationships show as 'unknown'.
+-export function visibleRelationships(discoveredRuleIds: Set<string>): Relationship[] {
+-    return buildRelationships().map((r) =>
++export function visibleRelationships(discoveredRuleIds: Set<string>, guests: readonly Guest[] = GUESTS): Relationship[] {
++    return buildRelationships(guests).map((r) =>
+         r.ruleId && discoveredRuleIds.has(r.ruleId)
+             ? r
+             : { ...r, type: 'unknown', strength: 0 },
+diff --git a/src/shared/results.ts b/src/shared/results.ts
+index e271ae8..cc25f10 100644
+--- a/src/shared/results.ts
++++ b/src/shared/results.ts
+@@ -5,6 +5,7 @@ import { evaluate } from './rules';
+ import { MAX_SERVINGS, SCORE_MAX, scoreDinner, type ScoreBreakdown } from './scoring';
+ import { featuredChain, type Escalation } from './simulation/chain';
+ import type { SimEvent, SimState } from './simulation/types';
++import type { Guest } from './types';
+ 
+ export type RuleLine = { id: string; description: string; satisfied: boolean; hard: boolean };
+ 
+@@ -48,8 +49,8 @@ export function revealedSecrets(sim: SimState, perfect: boolean): string[] {
+     return GUESTS.filter((g) => ids.has(g.id)).map((g) => g.id);
+ }
+ 
+-export function buildResults(seating: Seating, sim: SimState, serving: number): DinnerResults {
+-    const score = scoreDinner(seating, sim, serving);
++export function buildResults(seating: Seating, sim: SimState, serving: number, guests: readonly Guest[] = GUESTS): DinnerResults {
++    const score = scoreDinner(seating, sim, serving, guests);
+     const perfect = score.perfect > 0;
+     const chain = featuredChain(sim);
+     const featured = chain ? chain.eventIds.flatMap((id) => sim.events[id]?.guestIds ?? []) : [];
+@@ -63,7 +64,7 @@ export function buildResults(seating: Seating, sim: SimState, serving: number):
+         funniest: funniestMoment(sim),
+         secrets: revealedSecrets(sim, perfect),
+         guestMoods: GUESTS.map((g) => ({ id: g.id, name: g.name, mood: Math.round(sim.moods[g.id] ?? g.startMood) })),
+-        rules: evaluate(seating).results.map((r) => ({
++        rules: evaluate(seating, guests).results.map((r) => ({
+             id: r.ruleId,
+             description: r.explanation,
+             satisfied: r.satisfied,
+diff --git a/src/shared/rules.ts b/src/shared/rules.ts
+index 85434cb..aec5b38 100644
+--- a/src/shared/rules.ts
++++ b/src/shared/rules.ts
+@@ -3,7 +3,7 @@ import type { Seating } from './placement';
+ import { seatOf } from './placement';
+ import { neighbours, opposite } from './table';
+ import { GUESTS } from './data/guests';
+-import type { Expression } from './types';
++import type { Expression, Guest } from './types';
+ 
+ // true = satisfied, false = broken, null = owner or target not seated yet.
+ export function checkRule(s: Seating, rule: GuestRule): boolean | null {
+@@ -51,13 +51,13 @@ export type Evaluation = {
+     moodChanges: Record<string, number>; // guest id -> total change
+ };
+ 
+-const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id;
++const nameOf = (id: string) => GUESTS.find((g) => g.id === id)?.name ?? id; // names are the same in every puzzle
+ 
+-export function evaluate(s: Seating): Evaluation {
++export function evaluate(s: Seating, guests: readonly Guest[] = GUESTS): Evaluation {
+     const results: RuleResult[] = [];
+     const moodChanges: Record<string, number> = {};
+ 
+-    for (const g of GUESTS) {
++    for (const g of guests) {
+         for (const rule of g.rules) {
+             const ok = checkRule(s, rule);
+             if (ok === null) continue; // not seated yet, skip
+diff --git a/src/shared/scoring.ts b/src/shared/scoring.ts
+index 448106e..f333343 100644
+--- a/src/shared/scoring.ts
++++ b/src/shared/scoring.ts
+@@ -2,6 +2,7 @@ import { GUESTS } from './data/guests';
+ import type { Seating } from './placement';
+ import { evaluate } from './rules';
+ import type { SimState } from './simulation/types';
++import type { Guest } from './types';
+ 
+ export const SCORE_MAX = 1000;
+ export const MAX_SERVINGS = 3;
+@@ -32,9 +33,9 @@ const clampServing = (n: number) => Math.min(MAX_SERVINGS, Math.max(1, Math.floo
+ 
+ // Hard rules = the seating must work. Harmony = soft preferences met, so a chaotic but
+ // well-seated dinner is not punished twice. Happiness = guest moods after the dinner.
+-export function scoreDinner(seating: Seating, sim: SimState, serving: number): ScoreBreakdown {
++export function scoreDinner(seating: Seating, sim: SimState, serving: number, guests: readonly Guest[] = GUESTS): ScoreBreakdown {
+     const n = clampServing(serving);
+-    const results = evaluate(seating).results;
++    const results = evaluate(seating, guests).results;
+     const hardRules = results.filter((r) => r.hard);
+     const softRules = results.filter((r) => !r.hard);
+     const hardMet = hardRules.filter((r) => r.satisfied).length;
+diff --git a/src/shared/simulation/snapshot.ts b/src/shared/simulation/snapshot.ts
+index 4c57ce5..5938f05 100644
+--- a/src/shared/simulation/snapshot.ts
++++ b/src/shared/simulation/snapshot.ts
+@@ -1,9 +1,11 @@
++import { GUESTS } from '../data/guests';
+ import { evaluate } from '../rules';
++import type { Guest } from '../types';
+ import type { Seating } from '../placement';
+ import type { RuleSnapshot } from './types';
+ 
+-export const snapshotRules = (s: Seating): RuleSnapshot[] =>
+-  evaluate(s).results.map((r) => ({
++export const snapshotRules = (s: Seating, guests: readonly Guest[] = GUESTS): RuleSnapshot[] =>
++  evaluate(s, guests).results.map((r) => ({
+     guestId: r.owner,
+     ruleId: r.ruleId,
+     satisfied: r.satisfied,
+diff --git a/src/shared/solver.ts b/src/shared/solver.ts
+index 8c00615..5cf71d9 100644
+--- a/src/shared/solver.ts
++++ b/src/shared/solver.ts
+@@ -1,6 +1,7 @@
+ import { GUESTS } from './data/guests';
+ import { evaluate } from './rules';
+ import type { Seating } from './placement';
++import type { Guest } from './types';
+ 
+ export type Solution = { seating: Seating; softMet: number; softTotal: number; perfect: boolean };
+ 
+@@ -20,15 +21,15 @@ function permutations<T>(items: T[]): T[][] {
+     );
+ }
+ 
+-export function solve(): SolveResult {
+-    const ids = GUESTS.map((g) => g.id);
++export function solve(guests: readonly Guest[] = GUESTS): SolveResult {
++    const ids = guests.map((g) => g.id);
+     const [first, ...rest] = ids;
+     const valid: Solution[] = [];
+ 
+     // First guest fixed at seat 0: removes the 6 rotations (120 checks, not 720).
+     for (const p of permutations(rest)) {
+         const seating: Seating = [first!, ...p];
+-        const e = evaluate(seating);
++        const e = evaluate(seating, guests);
+         if (!e.allHardMet) continue;
+         const soft = e.results.filter((r) => !r.hard);
+         const softMet = soft.filter((r) => r.satisfied).length;

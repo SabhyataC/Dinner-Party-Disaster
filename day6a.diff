@@ -1,0 +1,352 @@
+diff -ruN a/src/client/components/GameScreen.tsx b/src/client/components/GameScreen.tsx
+--- a/src/client/components/GameScreen.tsx	2026-12-06 15:15:35.241608610 +0530
++++ b/src/client/components/GameScreen.tsx	2026-12-06 15:15:35.244190099 +0530
+@@ -25,6 +25,9 @@
+ import type { PlaybackMode } from '../../shared/replay';
+ import type { InitResponse } from '../../shared/api';
+ import { StatsPanel } from './StatsPanel';
++import { TutorialCard } from './TutorialCard';
++import { FIRST_STEP, tutorialReduce, type TutorialEvent, type TutorialStep } from '../../shared/tutorial';
++import { markTutorialSeen, tutorialSeen } from '../tutorialStorage';
+ import { saveHintsOnServer, serveOnServer, useGameServer } from '../hooks/useGameServer';
+ import { EMPTY_PROGRESS, EMPTY_STATS, parseSeating, type Board, type PlayerStats } from '../../shared/progress';
+ import { dailyId } from '../../shared/daily';
+@@ -76,6 +79,23 @@
+     const fresh = useRef(false); // true only for a real serving, not a replay
+     const seatingAtServe = useRef<Seating>(emptySeating());
+     const topRef = useRef<HTMLDivElement>(null);
++    const [tut, setTut] = useState<TutorialStep | null>(() => (tutorialSeen() ? null : FIRST_STEP));
++
++    // Events are applied one after another, so several can happen in one tap (seat, then full table)
++    function tutorial(...events: TutorialEvent[]) {
++        const next = events.reduce<TutorialStep | null>(tutorialReduce, tut);
++        if (next === tut) return;
++        setTut(next);
++        if (next === null) markTutorialSeen();
++    }
++
++    function restartTutorial() {
++        const seated = seating.filter((id) => id !== null).length;
++        const catchUp: TutorialEvent[] = [];
++        if (seated > 0) catchUp.push('select', 'seat');
++        if (seated === 6) catchUp.push('full');
++        setTut(catchUp.reduce<TutorialStep | null>(tutorialReduce, FIRST_STEP));
++    }
+     const [served, setServed] = useState<Seating>(emptySeating());
+     const { active, react, clear: clearReactions } = useReactions(GUESTS);
+     const [sim, setSim] = useState<SimState | null>(null);
+@@ -166,6 +186,8 @@
+     function applySeating(next: Seating) {
+         react(seating, next);
+         setSeating(next);
++        const seated = next.filter((id) => id !== null).length;
++        if (seated > 0) tutorial('seat', ...(seated === 6 ? (['full'] as const) : []));
+     }
+ 
+     function clearSelection() {
+@@ -190,6 +212,7 @@
+         } else {
+             setSelectedId(id);
+             setSelectedSeat(null);
++            tutorial('select');
+         }
+     }
+ 
+@@ -215,6 +238,7 @@
+         setDiscovered((d) => [...d, rule.id]);
+         setHintsUsed((n) => n + 1);
+         setHintLog((l) => [...l, rule.hint]);
++        tutorial('hint');
+         if (init) saveHintsOnServer([...discovered, rule.id], hintsUsed + 1);
+     }
+ 
+@@ -229,6 +253,7 @@
+         }
+         setResults(r);
+         setReplaying(false);
++        tutorial('finish');
+         if (!fresh.current) return;
+         fresh.current = false;
+         setRevealed((cur) => [...new Set([...cur, ...r.secrets])]);
+@@ -260,6 +285,7 @@
+         topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+         seatingAtServe.current = seating;
+         setServed(seating);
++        tutorial('serve');
+         setResults(null);
+         setAttemptsUsed((n) => n + 1);
+         setSim(runDinner(GUESTS, seating, snapshotRules(seating, GUESTS), seedFor(seed)));
+@@ -289,7 +315,19 @@
+             className="min-h-screen p-3 flex flex-col items-center gap-3"
+         >
+             <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+-                <Header title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
++                <Header onHelp={restartTutorial} title={title} challengeId={challengeId} servingsLeft={3 - attemptsUsed} />
++
++                {tut && (
++                    <TutorialCard
++                        step={tut}
++                        onNext={() => tutorial('next')}
++                        onDone={() => tutorial('done')}
++                        onSkip={() => {
++                            setTut(null);
++                            markTutorialSeen();
++                        }}
++                    />
++                )}
+ 
+                 <Table
+                     seats={seats}
+@@ -297,7 +335,10 @@
+                     relationships={rels}
+                     activeRel={activeRelObj ? activeKey : null}
+                     onRelHover={setHoverRel}
+-                    onRelSelect={(k) => setSelectedRel((p) => (p === k ? null : k))}
++                    onRelSelect={(k) => {
++                        setSelectedRel((p) => (p === k ? null : k));
++                        tutorial('web');
++                    }}
+                     onSeatClick={onSeatClick}
+                     moods={moods}
+                     reactions={active}
+diff -ruN a/src/client/components/Header.tsx b/src/client/components/Header.tsx
+--- a/src/client/components/Header.tsx	2026-12-06 15:15:35.241621134 +0530
++++ b/src/client/components/Header.tsx	2026-12-06 15:15:35.244209107 +0530
+@@ -5,11 +5,13 @@
+     theme = 'Wedding',
+     challengeId = '',
+     servingsLeft = 3,
++    onHelp,
+ }: {
+     title?: string;
+     theme?: string;
+     challengeId?: string;
+     servingsLeft?: number;
++    onHelp?: () => void;
+ }) {
+     const [soundOn, setSoundOn] = useState(true);
+ 
+@@ -30,7 +32,7 @@
+                 </span>
+                 <span>Servings: {servingsLeft}/3</span>
+                 <span className="flex gap-2">
+-                    <button aria-label="Help" className="cursor-pointer">
++                    <button aria-label="Help" className="cursor-pointer" onClick={onHelp}>
+                         ❓
+                     </button>
+                     <button
+diff -ruN a/src/client/components/TutorialCard.tsx b/src/client/components/TutorialCard.tsx
+--- a/src/client/components/TutorialCard.tsx	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/components/TutorialCard.tsx	2026-12-06 15:15:35.244229673 +0530
+@@ -0,0 +1,33 @@
++import { STEPS, stepInfo, stepNumber, type TutorialStep } from '../../shared/tutorial';
++
++// A small card above the table. It never covers the board and can be skipped at any time.
++export function TutorialCard({
++    step,
++    onNext,
++    onDone,
++    onSkip,
++}: {
++    step: TutorialStep;
++    onNext: () => void;
++    onDone: () => void;
++    onSkip: () => void;
++}) {
++    const info = stepInfo(step);
++    return (
++        <section className="dpd-card w-full max-w-[360px] flex flex-col gap-1" style={{ color: 'var(--ink)' }} aria-label="Tutorial">
++            <div className="flex justify-between items-center text-xs">
++                <span>How to play · {stepNumber(step)} of {STEPS.length}</span>
++                <button className="underline cursor-pointer" onClick={onSkip}>Skip tutorial</button>
++            </div>
++            <div className="font-bold" style={{ fontFamily: 'var(--font-display)', color: 'var(--burgundy)' }}>{info.title}</div>
++            <p className="text-sm" role="status">{info.text}</p>
++            {info.manual && (
++                <div className="flex justify-end">
++                    <button className="dpd-btn text-sm" onClick={step === 'results' ? onDone : onNext}>
++                        {step === 'results' ? 'Done' : 'Next'}
++                    </button>
++                </div>
++            )}
++        </section>
++    );
++}
+diff -ruN a/src/client/tutorialStorage.ts b/src/client/tutorialStorage.ts
+--- a/src/client/tutorialStorage.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/client/tutorialStorage.ts	2026-12-06 15:15:35.244125650 +0530
+@@ -0,0 +1,18 @@
++// Remembers that this viewer finished or skipped the tutorial. Storage can be blocked, so every call is guarded.
++const KEY = 'dpd-tutorial-done';
++
++export function tutorialSeen(): boolean {
++    try {
++        return localStorage.getItem(KEY) === '1';
++    } catch {
++        return false;
++    }
++}
++
++export function markTutorialSeen(): void {
++    try {
++        localStorage.setItem(KEY, '1');
++    } catch {
++        // not saved: the tutorial just shows again next time
++    }
++}
+diff -ruN a/src/shared/tutorial.test.ts b/src/shared/tutorial.test.ts
+--- a/src/shared/tutorial.test.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/shared/tutorial.test.ts	2026-12-06 15:15:35.244824534 +0530
+@@ -0,0 +1,76 @@
++import { describe, expect, it } from 'vitest';
++import { FIRST_STEP, STEPS, stepInfo, stepNumber, tutorialReduce, type TutorialEvent, type TutorialStep } from './tutorial';
++
++const run = (events: TutorialEvent[], from: TutorialStep | null = FIRST_STEP) =>
++    events.reduce<TutorialStep | null>(tutorialReduce, from);
++
++describe('tutorial (6.8)', () => {
++    it('follows the checklist order', () => {
++        expect(STEPS.map((s) => s.id)).toEqual(['meet', 'seat', 'reaction', 'web', 'hint', 'table', 'serve', 'dinner', 'results']);
++        expect(FIRST_STEP).toBe('meet');
++        expect(stepNumber('results')).toBe(STEPS.length);
++    });
++
++    it('covers everything a new player must know', () => {
++        const all = STEPS.map((s) => `${s.title} ${s.text}`).join(' ').toLowerCase();
++        for (const word of ['guests', 'seat', 'next to', 'lines', 'reaction', 'hint', 'serve', 'servings', 'score', 'replay', 'share', 'rule']) {
++            expect(all).toContain(word);
++        }
++        for (const s of STEPS) {
++            expect(s.title.length).toBeGreaterThan(3);
++            expect(s.text.length).toBeGreaterThan(20);
++        }
++    });
++
++    it('moves forward as the player plays through the whole game', () => {
++        let step: TutorialStep | null = FIRST_STEP;
++        const path: [TutorialEvent, TutorialStep | null][] = [
++            ['select', 'seat'],
++            ['seat', 'reaction'],
++            ['next', 'web'],
++            ['web', 'hint'],
++            ['hint', 'table'],
++            ['full', 'serve'],
++            ['serve', 'dinner'],
++            ['finish', 'results'],
++            ['done', null],
++        ];
++        for (const [event, expected] of path) {
++            step = tutorialReduce(step, event);
++            expect(step).toBe(expected);
++        }
++    });
++
++    it('lets Next skip the explaining steps but never the doing steps', () => {
++        expect(run(['next'], 'reaction')).toBe('web');
++        expect(run(['next'], 'web')).toBe('hint');
++        expect(run(['next'], 'hint')).toBe('table');
++        for (const s of ['meet', 'seat', 'table', 'serve', 'dinner'] as const) expect(run(['next'], s)).toBe(s);
++        expect(run(['next'], 'results')).toBe('results');
++    });
++
++    it('catches up when the player is ahead of the tutorial', () => {
++        expect(run(['seat'], 'meet')).toBe('reaction');          // seated without opening a guest
++        expect(run(['full'], 'meet')).toBe('serve');             // filled the table straight away
++        expect(run(['full'], 'hint')).toBe('serve');
++        expect(run(['serve'], 'table')).toBe('dinner');
++        expect(run(['hint'], 'web')).toBe('table');              // used a hint before tapping a line
++    });
++
++    it('ignores events that do not belong to the step', () => {
++        expect(run(['finish'], 'meet')).toBe('meet');
++        expect(run(['select'], 'hint')).toBe('hint');
++        expect(run(['done'], 'dinner')).toBe('dinner');
++        expect(run(['web'], 'meet')).toBe('meet');
++    });
++
++    it('stays finished once skipped or done', () => {
++        const events: TutorialEvent[] = ['select', 'seat', 'next', 'web', 'hint', 'full', 'serve', 'finish', 'done'];
++        for (const e of events) expect(tutorialReduce(null, e)).toBeNull();
++    });
++
++    it('has a single place to read step info', () => {
++        expect(stepInfo('hint').manual).toBe(true);
++        expect(stepInfo('table').manual).toBe(false);
++    });
++});
+diff -ruN a/src/shared/tutorial.ts b/src/shared/tutorial.ts
+--- a/src/shared/tutorial.ts	1970-01-01 05:30:00.000000000 +0530
++++ b/src/shared/tutorial.ts	2026-12-06 15:15:35.244844982 +0530
+@@ -0,0 +1,72 @@
++// The tutorial moves forward when the player does the thing it asks for, so it never blocks the table.
++export type TutorialStep = 'meet' | 'seat' | 'reaction' | 'web' | 'hint' | 'table' | 'serve' | 'dinner' | 'results';
++
++export type TutorialEvent =
++    | 'select'   // tapped a guest
++    | 'seat'     // seated a guest
++    | 'next'     // pressed Next
++    | 'web'      // tapped a relationship line
++    | 'hint'     // used a hint
++    | 'full'     // all six seated
++    | 'serve'    // pressed Serve
++    | 'finish'   // the dinner ended
++    | 'done';    // pressed Done
++
++export type StepInfo = { id: TutorialStep; title: string; text: string; manual: boolean };
++
++// Order follows the checklist: meet guests, seat one, reaction, web, hint, table, serve, dinner, chain, results.
++export const STEPS: readonly StepInfo[] = [
++    { id: 'meet', title: 'Meet your guests', manual: false,
++      text: 'Six guests are coming to dinner. Tap one in the tray to see who they are.' },
++    { id: 'seat', title: 'Seat one', manual: false,
++      text: 'Now tap an empty seat, or drag them there. Guests care about who sits next to them and across from them.' },
++    { id: 'reaction', title: 'Watch the reaction', manual: true,
++      text: 'See the face and the mood bar? Guests react as soon as you seat them. Green is happy, red is not.' },
++    { id: 'web', title: 'Follow the lines', manual: true,
++      text: 'Lines between guests show how they feel: green for friends, red for hostile, dashed for unknown. Tap a line to read it.' },
++    { id: 'hint', title: 'Stuck? Ask for a hint', manual: true,
++      text: 'Press Hint to learn one rule. You only get 3 hints, so use them well.' },
++    { id: 'table', title: 'Fill the table', manual: false,
++      text: 'Seat all six guests. Every guest has one rule you must keep and one wish that is nice to keep.' },
++    { id: 'serve', title: 'Serve the dinner', manual: false,
++      text: 'Press Serve. You get 3 servings each day, and every serving after the first costs a few points.' },
++    { id: 'dinner', title: 'Watch the chain reaction', manual: false,
++      text: 'Small things set off bigger things. One rude remark can snowball into a flying bread roll.' },
++    { id: 'results', title: 'Your results', manual: true,
++      text: 'You are scored out of 1,000. Replay the disaster, learn the secrets, reseat for a better score, or copy your card to share.' },
++];
++
++export const FIRST_STEP: TutorialStep = 'meet';
++
++const order = STEPS.map((s) => s.id);
++const at = (s: TutorialStep) => order.indexOf(s);
++
++export const stepInfo = (s: TutorialStep): StepInfo => STEPS[at(s)]!;
++export const stepNumber = (s: TutorialStep): number => at(s) + 1;
++
++const before = (s: TutorialStep, limit: TutorialStep) => at(s) <= at(limit);
++
++// null = the tutorial is over (finished or skipped). Events that do not match the current step do nothing.
++export function tutorialReduce(step: TutorialStep | null, event: TutorialEvent): TutorialStep | null {
++    if (step === null) return null;
++    switch (event) {
++        case 'select':
++            return step === 'meet' ? 'seat' : step;
++        case 'seat':
++            return before(step, 'seat') ? 'reaction' : step;
++        case 'next':
++            return stepInfo(step).manual && step !== 'results' ? order[at(step) + 1]! : step;
++        case 'web':
++            return step === 'web' ? 'hint' : step;
++        case 'hint':
++            return step === 'hint' || step === 'web' ? 'table' : step;
++        case 'full':
++            return before(step, 'table') ? 'serve' : step;
++        case 'serve':
++            return before(step, 'serve') ? 'dinner' : step;
++        case 'finish':
++            return step === 'dinner' ? 'results' : step;
++        case 'done':
++            return step === 'results' ? null : step;
++    }
++}

@@ -1,9 +1,9 @@
 export function Header({
     title = 'The Wedding From Hell',
-    theme = 'Wedding',
+    theme = 'Daily dinner',
     challengeId = '',
-    servingsLeft = 3,
     onHelp,
+    onInfo,
     sfxOn = true,
     musicOn = true,
     onToggleSfx,
@@ -12,18 +12,18 @@ export function Header({
     title?: string;
     theme?: string;
     challengeId?: string;
-    servingsLeft?: number;
     onHelp?: () => void;
+    onInfo?: () => void;
     sfxOn?: boolean;
     musicOn?: boolean;
     onToggleSfx?: () => void;
     onToggleMusic?: () => void;
 }) {
     return (
-        <div className="w-full max-w-[360px] flex flex-col items-center gap-1">
+        <div className="game-header">
             <h1
                 style={{ fontFamily: 'var(--font-display)', color: 'var(--ink)' }}
-                className="text-2xl font-bold text-center"
+                className="text-xl font-bold text-center leading-tight"
             >
                 {title}
             </h1>
@@ -34,8 +34,10 @@ export function Header({
                 <span>
                     {theme} · {challengeId}
                 </span>
-                <span>Servings: {servingsLeft}/3</span>
                 <span className="flex gap-2">
+                    <button aria-label="Hints and stats" className="cursor-pointer" onClick={onInfo}>
+                        📊
+                    </button>
                     <button aria-label="Help" className="cursor-pointer" onClick={onHelp}>
                         ❓
                     </button>

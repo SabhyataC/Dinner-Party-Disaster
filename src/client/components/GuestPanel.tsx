@@ -1,5 +1,5 @@
 import type { Guest } from '../../shared/types';
-import { Face } from './Face';
+import { Portrait } from './Portrait';
 import { moodColor } from '../moodColor';
 import { GUESTS } from '../../shared/data/guests';
 import { REL_STYLE, visibleRelationships } from '../../shared/relationships';
@@ -48,7 +48,7 @@ export function GuestPanel({
                             ×
                         </button>
                     )}
-                    <Face expression={moodExpression(m, guest.defaultExpression)} skin={guest.skin} size={64} />
+                    <Portrait guestId={guest.id} expression={moodExpression(m, guest.defaultExpression)} skin={guest.skin} size={64} />
                     <div className="flex-1">
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
                             {guest.name}

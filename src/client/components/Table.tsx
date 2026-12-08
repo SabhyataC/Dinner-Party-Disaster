@@ -1,6 +1,7 @@
 import type { Guest } from '../../shared/types';
 import { SEAT_COUNT, seatPosition } from '../../shared/table';
-import { Face } from './Face';
+import { Portrait } from './Portrait';
+import { TableArt } from './TableArt';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { RelationshipWeb } from './RelationshipWeb';
 import type { Relationship } from '../../shared/relationships';
@@ -52,8 +53,9 @@ function Seat({
         <div
             ref={dropRef}
             className={`seat-slot${isOver ? ' over' : ''}${isDragging ? ' dragging' : ''}${reaction || bubble ? ' speaking' : ''}`}
-            style={{ left: `${50 + x * 36}%`, top: `${50 + y * 36}%` }}
+            style={{ left: `${50 + x * 40}%`, top: `${50 + y * 40}%` }}
         >
+            <span className="chair" aria-hidden="true" />
             <button
                 ref={dragRef}
                 {...listeners}
@@ -69,13 +71,17 @@ function Seat({
                 }}
                 onClick={onClick}
                 aria-pressed={selected}
+                // An empty seat can be tapped to place the selected guest, so it is not "disabled" or "draggable"
+                aria-disabled={guest ? attributes['aria-disabled'] : false}
+                aria-roledescription={guest ? attributes['aria-roledescription'] : 'seat'}
                 aria-label={guest ? `Seat ${index + 1}: ${guest.name}` : `Seat ${index + 1}, empty`}
             >
                 {guest ? (
                     <>
                         <span key={guest.id} className="seat-face">
                             <span className={`seat-react${reaction ? ` react-${reaction.expression}` : ''}${anim && anim !== 'idle' ? ` anim-${anim}` : ''}`}>
-                                <Face
+                                <Portrait
+                                    guestId={guest.id}
                                     expression={simFace ?? reaction?.expression ?? moodExpression(mood, guest.defaultExpression)}
                                     skin={guest.skin}
                                     size={64}
@@ -148,9 +154,8 @@ export function Table({
             style={{ transform: cameraTransform(camera) }}
         >
             <div className="table-top">
-                <span className="table-center">🕯️</span>
+                <TableArt />
             </div>
-            {props?.plates.map((seat) => <TableProp key={`plate-${seat}`} seat={seat} kind="plate" />)}
             {props?.event && <TableProp key={`event-${props.event.seat}-${props.event.kind}`} seat={props.event.seat} kind={props.event.kind} big />}
             {relationships && (
                 <RelationshipWeb
